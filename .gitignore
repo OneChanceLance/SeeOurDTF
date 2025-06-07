@@ -26,4 +26,3 @@ src/firebase.js
 src/.env
 server/functions/serviceAccountKey.json
 server/firebaseAdmin.js
-google-cloud-sdk-443.0.0-darwin-arm.tar.gz
