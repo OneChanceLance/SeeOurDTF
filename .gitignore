@@ -24,6 +24,6 @@ yarn-error.log*
 server/.env
 src/firebase.js
 src/.env
-server/serviceAccountKey.json
+server/functions/serviceAccountKey.json
 server/firebaseAdmin.js
 google-cloud-sdk-443.0.0-darwin-arm.tar.gz
