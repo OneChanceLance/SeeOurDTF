@@ -1,0 +1,49 @@
+.cp-container {
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+  }
+  
+  .cp-option {
+    flex: 1;
+    position: relative;
+    color: white;
+    font-size: 2rem;
+    justify-content: center;
+    align-items: center;
+    display: flex;
+    cursor: pointer;
+    transition: flex 0.3s ease;
+    text-shadow: 1px 1px 5px rgba(0, 0, 0, 0.5);
+  }
+  
+  .cp-option:hover {
+    flex: 2;
+  }
+  
+  .cp-option::after {
+    content: attr(data-info);
+    position: absolute;
+    bottom: 20px;
+    left: 20px;
+    font-size: 1rem;
+    opacity: 0;
+    transition: opacity 0.3s;
+    color: #fff;
+    background-color: rgba(0, 0, 0, 0.6);
+    padding: 10px;
+    border-radius: 5px;
+    max-width: 80%;
+  }
+  
+  .cp-option:hover::after {
+    opacity: 1;
+  }
+  
+  .cp-dtf {
+    background: url('../images/dtf.JPG') center/cover no-repeat;
+  }
+  
+  .cp-dtg {
+    background: url('../images/dtg.JPG') center/cover no-repeat;
+  }

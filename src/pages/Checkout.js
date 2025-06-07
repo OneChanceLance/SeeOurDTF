@@ -1,0 +1,283 @@
+import { doc, getDoc, Timestamp } from 'firebase/firestore';
+import { db } from '../firebase';
+import React, { useState } from 'react';
+import { auth } from '../firebase';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Box, Typography, Paper, Divider, Button, CircularProgress } from '@mui/material';
+import { Elements, CardElement, useStripe, useElements } from '@stripe/react-stripe-js';
+import { loadStripe } from '@stripe/stripe-js';
+
+const stripePromise = loadStripe('pk_test_51RGiuiFSWqJbMsUfWk0sH5vcbaAvdQcyLzrljEOAGjGTgBDTfaWWSpvmvwHxlUPS25q97FZACnWGxKmKIlpm0RC000ERh0D3N3'); // Replace with your Stripe public key
+
+const Checkout = () => {
+  const { state } = useLocation(); // Grab the data sent through navigate
+  const {
+    totalImages = 0,
+    totalSquareInches = 0,
+    canvasImages = [],
+    pictures = [],
+  } = state || {};
+
+  const navigate = useNavigate();
+
+  React.useEffect(() => {
+    if (!auth.currentUser) {
+      navigate('/login');
+    }
+  }, []);
+
+  const [costPerInch, setCostPerInch] = useState(state.costPerInch || 0.04);
+  const [net30Approved, setNet30Approved] = useState(false);
+  const stripe = useStripe();
+  const elements = useElements();
+  const [loading, setLoading] = useState(false);
+  const [showPreviews, setShowPreviews] = useState(false);
+  const [discountPercent, setDiscountPercent] = useState(0);
+
+  // Fetch user discount on mount, but wait for auth.currentUser to be defined
+  React.useEffect(() => {
+    const waitForAuth = async () => {
+      while (!auth.currentUser) {
+        await new Promise((res) => setTimeout(res, 100));
+      }
+
+      const uid = auth.currentUser.uid;
+      const docRef = doc(db, 'users', uid);
+      const docSnap = await getDoc(docRef);
+      if (docSnap.exists()) {
+        const data = docSnap.data();
+        if (data?.discount) setDiscountPercent(data.discount);
+        if (data?.rate) setCostPerInch(data.rate);
+        if (data?.net30Approved) setNet30Approved(data.net30Approved);
+        console.log("📦 Loaded user data:", data);
+      }
+    };
+
+    waitForAuth();
+  }, []);
+  
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    if (!net30Approved && (!stripe || !elements)) return;
+
+    setLoading(true);
+
+    console.log("✅ net30Approved:", net30Approved);
+    if (net30Approved) {
+      // Handle Net 30 logic
+      const calculatedTotal = totalSquareInches * costPerInch;
+      const localSubtotal = parseFloat((calculatedTotal * (1 - discountPercent)).toFixed(2));
+      const localTax = parseFloat((localSubtotal * 0.06).toFixed(2));
+      const localTotal = parseFloat((localSubtotal + localTax).toFixed(2));
+
+      const token = await auth.currentUser.getIdToken();
+
+      const orderPayload = {
+        customerId: auth.currentUser?.uid || 'unknown',
+        images: canvasImages,
+        quantity: canvasImages.length,
+        rate: costPerInch,
+        subtotal: localSubtotal,
+        discount: discountPercent,
+
+        total: localTotal,
+        amountPaid: 0,
+        invoiceNumber: Date.now().toString(),
+        paymentTerms: 'Net 30',
+        pictures,
+      };
+      console.log('Pictures array being sent to SubmitOrder:', pictures);
+
+      const orderRes = await fetch('https://submitorder-7tdimhpb4a-uc.a.run.app', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify(orderPayload)
+      });
+
+      if (!orderRes.ok) throw new Error('Failed to submit Net 30 order');
+      alert('✅ Order placed with Net 30 terms.');
+      setLoading(false);
+      return;
+    }
+
+    try {
+      // Calculate totals
+      const calculatedTotal = totalSquareInches * costPerInch;
+      const localSubtotal = parseFloat((calculatedTotal * (1 - discountPercent)).toFixed(2));
+      const localTotal = localSubtotal;
+
+      const token = await auth.currentUser.getIdToken();
+      const intentRes = await fetch('https://createpaymentintent-7tdimhpb4a-uc.a.run.app', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ amount: Math.round(localTotal * 100) })
+      });
+      if (!intentRes.ok) throw new Error('Failed to create payment intent');
+      const { clientSecret, id: paymentIntentId } = await intentRes.json();
+
+      // Confirm the payment using Stripe.js
+      const result = await stripe.confirmCardPayment(clientSecret, {
+        payment_method: {
+          card: elements.getElement(CardElement),
+          billing_details: {
+            name: auth.currentUser?.displayName || 'Unknown User'
+          }
+        }
+      });
+
+      if (result.error) {
+        throw new Error(result.error.message || 'Payment confirmation failed');
+      }
+
+      if (result.paymentIntent.status !== 'succeeded') {
+        throw new Error('Payment not confirmed');
+      }
+      console.log('Bearer token:', token);
+      // Submit order
+      const orderPayload = {
+        customerId: auth.currentUser?.uid || 'unknown',
+        images: canvasImages,
+        quantity: canvasImages.length,
+        rate: costPerInch,
+        subtotal: localSubtotal,
+        discount: discountPercent,
+        total: localTotal,
+        paymentTerms: 'Stripe',
+        amountPaid: localTotal,
+        pictures,
+        invoiceNumber: Date.now().toString(),
+        paymentIntentId,
+        createdAt: new Date().toISOString()
+      };
+      const orderRes = await fetch('https://submitorder-7tdimhpb4a-uc.a.run.app', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify(orderPayload)
+      });
+      if (!orderRes.ok) throw new Error('Failed to submit order');
+
+      alert('✅ Payment and order successful!');
+      navigate('/');
+    } catch (err) {
+      console.error('Error in checkout:', err);
+      alert(err.message || 'Payment/order error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <Box sx={{ display: 'flex', gap: 4, flexWrap: 'wrap', p: 4 }}>
+      <Box sx={{ flex: 1, minWidth: 300 }}>
+        <Paper elevation={3} sx={{ p: 3 }}>
+          <Typography variant="h5" gutterBottom>Order Summary</Typography>
+          <Divider sx={{ my: 2 }} />
+          <Typography variant="body1">Total Images: {totalImages}</Typography>
+          <Typography variant="body1">Total Square Inches: {totalSquareInches.toFixed(2)}</Typography>
+          <Typography variant="body1">Cost per Square Inch: ${costPerInch.toFixed(2)}</Typography>
+          <Typography variant="body1">Subtotal: {(totalSquareInches * costPerInch * (1 - discountPercent)).toFixed(2)}</Typography>
+          <Box sx={{ display: 'flex', justifyContent: 'center', my: 2 }}>
+            <hr width="50%" />
+          </Box>
+          <Typography variant="h6" sx={{ mt: 2 }}>
+            Total Cost: {(totalSquareInches * costPerInch * (1 - discountPercent)).toFixed(2)}
+            {discountPercent > 0 && (
+              <Typography variant="caption" display="block" color="success.main">
+                Discount applied: {Math.round(discountPercent * 100)}%
+              </Typography>
+            )}
+          </Typography>
+          <Typography color={net30Approved ? "green" : "red"} sx={{ mt: 2 }}>
+            Net 30 Status: {net30Approved ? "✅ Approved" : "❌ Not Approved"}
+          </Typography>
+
+          <Button
+            variant="outlined"
+            onClick={() => setShowPreviews((prev) => !prev)}
+            sx={{ mt: 2 }}
+          >
+            {showPreviews ? "Hide Canvas" : "View Canvas"}
+          </Button>
+
+          {showPreviews && (
+            <Box sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', gap: 2 }}>
+              {canvasImages.length > 0 ? (
+                canvasImages.map((img, index) => {
+                  const imageUrl = typeof img === 'string' ? img : img.url;
+                  return (
+                    <Box key={index} sx={{ width: 'calc(33.33% - 16px)', minWidth: 180 }}>
+                      <img
+                        src={imageUrl}
+                        alt={`Canvas Preview ${index + 1}`}
+                        style={{ width: '100%', height: 'auto', borderRadius: 4 }}
+                      />
+                    </Box>
+                  );
+                })
+              ) : (
+                <Typography variant="body2">No previews available</Typography>
+              )}
+            </Box>
+          )}
+        </Paper>
+      </Box>
+
+      <Box sx={{ flex: 1, minWidth: 300 }}>
+        <Paper elevation={3} sx={{ p: 3 }}>
+          <Typography variant="h5" gutterBottom>Payment Details</Typography>
+          <form onSubmit={handleSubmit}>
+            <Box sx={{
+              border: '2px solid #1976d2',
+              borderRadius: 2,
+              padding: 2,
+              mt: 2,
+              backgroundColor: '#f9f9f9'
+            }}>
+              <CardElement
+                options={{
+                  style: {
+                    base: {
+                      fontSize: '16px',
+                      color: '#424770',
+                      '::placeholder': { color: '#aab7c4' },
+                    },
+                    invalid: { color: '#9e2146' },
+                  },
+                  hidePostalCode: true,
+                }}
+              />
+            </Box>
+            <Button
+              variant="contained"
+              color="secondary"
+              type="submit"
+              disabled={loading || !stripe || !elements}
+              fullWidth
+              sx={{ mt: 2 }}
+            >
+              {loading ? <CircularProgress size={24} color="inherit" /> : 'Submit Payment'}
+            </Button>
+          </form>
+        </Paper>
+      </Box>
+    </Box>
+  );
+};
+
+export default function CheckoutPage() {
+  return (
+    <Elements stripe={stripePromise}>
+      <Checkout />
+    </Elements>
+  );
+}

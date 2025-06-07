@@ -1,0 +1,9 @@
+{
+  "projects": {
+    "default": "sodtf-fb",
+    "sodtf-fb": "sodtf-fb",
+    "sodtf": "sodtf-fb"
+  },
+  "targets": {},
+  "etags": {}
+}

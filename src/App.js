@@ -1,0 +1,43 @@
+import React from 'react';
+import './App.css';
+import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import Navbar from './components/Navbar/Navbar'; // Uncomment and use if you have a React Navbar component
+import Footer from './components/Footer/Footer';
+import Introduction from './components/Introduction/Introduction';
+import ShareButtons from './components/SpeedDial/SpeedDial';
+import Banner from './components/Banner/Banner';
+import CustomerPortal from './/pages/CustomerPortal'; // Import the CustomerPortal component
+import Login from './pages/Login'; // Import the Login component
+import AdminOrders from './pages/AdminOrders'; // Import the AdminOrders component
+import CheckoutForm from './pages/Checkout';
+import Signup from './pages/Signup'; // Import the Signup component
+import CustomerProfile from './pages/CustomerProfile';
+import OrderSuccess from './pages/OrderSuccess';
+import HomePage from './pages/HomePage';
+
+function App() {
+  return (
+    <Router>
+      <div className="App">
+        <Navbar />
+        <main className="App-content">
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/dtf-sheet-builder" element={<CustomerPortal />} />
+            <Route path="/login" element={<Login />} /> 
+            <Route path="/admin" element={<AdminOrders />} />
+            <Route path="/checkout" element={<CheckoutForm />} />
+            <Route path="/signup" element={<Signup />} />
+            <Route path="*" element={<h1>404 Not Found</h1>} />
+            <Route path="/profile" element={<CustomerProfile />} />
+            <Route path="/oauth/callback" element={<h1>Woah there, what are you doing here?</h1>} />
+            <Route path="/completed/:orderid" element={<OrderSuccess />} />
+          </Routes>
+        </main>
+        <Footer class="footer"/>
+      </div>
+    </Router>
+  );
+}
+
+export default App;

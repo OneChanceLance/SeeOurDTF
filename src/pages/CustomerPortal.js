@@ -1,0 +1,134 @@
+import React, { useState, useEffect, useRef } from 'react';
+import ImageArranger from '.././components/dtf/ImageArranger';
+import ProceedToCheckout from '.././components/dtf/ptc';
+import UploadButton from '../components/dtf/UploadButton';
+import ArrangeButton from '../components/dtf/ArrangeButton';
+
+function App() {
+  const [images, setImages] = useState([]);
+  const [previewImages, setPreviewImages] = useState([]);
+  const [orderDetails, setOrderDetails] = useState([]);
+  const [totalImages, setTotalImages] = useState(0);
+  const [totalCost, setTotalCost] = useState(0);
+  const [squareInches, setSquareInches] = useState(0);
+  const [pictures, setPictures] = useState([]);
+  const arrangerRef = useRef();
+
+  // Load saved session data on mount
+  useEffect(() => {
+    const saved = localStorage.getItem('imageSession');
+    if (saved) {
+      try {
+        setImages(JSON.parse(saved));
+      } catch (e) {
+        console.error('Failed to parse saved session images:', e);
+      }
+    }
+  }, []);
+
+  // Save session data whenever images change
+  useEffect(() => {
+    try {
+      localStorage.setItem('imageSession', JSON.stringify(images));
+    } catch (e) {
+      console.error('Failed to save session images:', e);
+    }
+  }, [images]);
+
+  return (
+    <div style={{ padding: 20, maxWidth: "65rem",
+      margin: '0 auto',
+      alignItems: 'center',
+      justifyContent: 'center',}}>
+      {images.length === 0 ? (
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '2rem', flex: 1 }}>
+          <div style={{ flex: 1, justifyContent: 'center', alignItems: 'center'  }}>
+            <h1>FILE MANAGER</h1>
+            <UploadButton
+              onUpload={(newImages) => {
+                setImages(prev => [...prev, ...newImages]);
+                }}
+              />
+            {images.length > 0 && (
+              <ArrangeButton onClick={() => arrangerRef.current?.arrange()} />
+            )}
+          </div>
+              <div style={{
+              width: '300px',
+              backgroundColor: '#eaf3d4',
+              padding: '1.5rem',
+              fontFamily: 'Anek Latin',
+              fontSize: '0.9rem',
+              color: '#333',
+              lineHeight: '1.5'
+              }}>
+              <h3 style={{ fontWeight: 'bold' }}>ART SPECIFICATIONS</h3>
+              <p style={{textAlign: 'left'}}>In order to ensure the highest quality print for transfers, please be sure to upload files meeting these requirements:</p>
+              <ul style={{ textAlign: 'left', listStyleType: 'square', paddingLeft: '1.5rem' }}>
+                <li>
+                  Acceptable File Types:
+                  <ul style={{ listStyleType: 'square', paddingLeft: '1.5rem' }}>
+                    <li>
+                      <strong style={{ color: '#5A6872' }}>.png files</strong> with a <strong style={{ color: '#5A6872' }}>transparent background</strong>
+                    </li>
+                  </ul>
+                </li>
+                <li>
+                  Recommended Image Resolution: <br />
+                  <ul style={{ listStyleType: 'square', paddingLeft: '1.5rem' }}>
+                    <li>
+                      <strong style={{ color: '#5A6872' }}>300 dpi</strong>. Any lower can result in a pixelated/fuzzy print quality.
+                      </li>
+                      <li>Note: most web files are a standard 72 dpi, which is far too low for print.</li>
+                    </ul>
+                </li>
+              </ul>
+              <p style={{ fontSize: '0.9rem', color: '#888' }}>
+                Have a .jpg file? Need a background removed?<br />
+                Visit our <a href="/art-services" style={{ color: '#5A6872' }}>Art Services</a> page.
+              </p>
+              <h4 style={{ marginTop: '1.5rem' }}>SHEET BUILDER TUTORIAL</h4>
+              <div style={{ width: '100%', paddingTop: '56.25%', position: 'relative', border: '2px solid #333' }}>
+                <div style={{
+                position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+                backgroundColor: '#fff',
+                display: 'flex', justifyContent: 'center', alignItems: 'center'
+                }}>
+                <span style={{ fontSize: '2rem', color: '#94C940' }}>▶</span>
+                </div>
+              </div>
+              </div>
+            </div>
+            ) : (
+            <div id="ImageSheetSection">
+              <ImageArranger
+                ref={arrangerRef}
+                images={images}
+                setImages={setImages}
+                onPreviewGenerated={({ previewImages, totalImages, totalCanvasArea, costPerInch, totalCost, pictures }) => {
+                console.log('onPreviewGenerated received pictures:', pictures);
+                setPreviewImages(previewImages);
+                setTotalImages(totalImages);
+                setSquareInches(totalCanvasArea);
+                setTotalCost(totalCost);
+                setPictures(pictures);
+              }}
+            />
+          {previewImages.length > 0 && (
+            <ProceedToCheckout
+              images={images}
+              previewImages={previewImages}
+              totalCanvasArea={squareInches}
+              totalCost={totalCost}
+              totalImages={totalImages}
+              pictures={pictures}
+            />
+          )}
+        </div>
+      )}
+      
+    </div>
+  );
+}
+
+export default App;

@@ -1,0 +1,20 @@
+.canvas-container {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 30px;
+  border: 1px solid #ccc;
+  padding: 1rem;
+  background: #f9f9f9;
+  border-radius: 8px;
+}
+
+.canvas-page {
+  border: 1px solid #aaa;
+  width: 240px;
+  height: auto;
+  transform: scale(0.4);
+  transform-origin: top left;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  margin-bottom: 1rem;
+}
