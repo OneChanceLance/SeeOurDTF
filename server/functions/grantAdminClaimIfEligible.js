@@ -1,12 +1,19 @@
 const functions = require("firebase-functions");
 const { admin, db } = require("./firebaseAdmin");
 
-exports.grantAdminClaimIfEligible = functions.https.onCall(async (data) => {
+exports.grantAdminClaimIfEligible = functions.https.onCall(async (data, context) => {
   console.log("🔍 Data received:", data);
-  const uid = data?.auth?.uid || data?.auth?.token?.uid;
+  console.log("Context received:", context)
+
+  const uid = data.auth?.uid;
 
   if (!uid) {
-    throw new functions.https.HttpsError("invalid-argument", "Missing user ID.");
+    throw new functions.https.HttpsError("unauthenticated", "User must be authenticated.");
+  }
+
+  const existingClaims = (await admin.auth().getUser(uid)).customClaims;
+  if (existingClaims?.admin) {
+    return { success: true, message: "Admin claim already present." };
   }
 
   const userDoc = await db.collection("users").doc(uid).get();

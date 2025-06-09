@@ -6,6 +6,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Box, Typography, Paper, Divider, Button, CircularProgress } from '@mui/material';
 import { Elements, CardElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import { loadStripe } from '@stripe/stripe-js';
+import { getStorage, ref, uploadString, getDownloadURL } from 'firebase/storage';
 
 const stripePromise = loadStripe('pk_test_51RGiuiFSWqJbMsUfWk0sH5vcbaAvdQcyLzrljEOAGjGTgBDTfaWWSpvmvwHxlUPS25q97FZACnWGxKmKIlpm0RC000ERh0D3N3'); // Replace with your Stripe public key
 
@@ -16,17 +17,12 @@ const Checkout = () => {
     totalSquareInches = 0,
     canvasImages = [],
     pictures = [],
+    costPerInch: incomingRate,
   } = state || {};
 
   const navigate = useNavigate();
 
-  React.useEffect(() => {
-    if (!auth.currentUser) {
-      navigate('/login');
-    }
-  }, []);
-
-  const [costPerInch, setCostPerInch] = useState(state.costPerInch || 0.04);
+  const [costPerInch, setCostPerInch] = useState(incomingRate || 0.04);
   const [net30Approved, setNet30Approved] = useState(false);
   const stripe = useStripe();
   const elements = useElements();
@@ -63,6 +59,20 @@ const Checkout = () => {
 
     setLoading(true);
 
+    const storage = getStorage();
+    const userId = auth.currentUser?.uid || 'anonymous';
+    const uploadedImageURLs = [];
+
+    for (let i = 0; i < canvasImages.length; i++) {
+      const image = canvasImages[i];
+      const imageData = typeof image === 'string' ? image : image.url;
+      const filePath = `orders/${userId}/${Date.now()}_${i}.png`;
+      const storageRef = ref(storage, filePath);
+      await uploadString(storageRef, imageData, 'data_url');
+      const downloadURL = await getDownloadURL(storageRef);
+      uploadedImageURLs.push(downloadURL);
+    }
+
     console.log("✅ net30Approved:", net30Approved);
     if (net30Approved) {
       // Handle Net 30 logic
@@ -75,7 +85,7 @@ const Checkout = () => {
 
       const orderPayload = {
         customerId: auth.currentUser?.uid || 'unknown',
-        images: canvasImages,
+        images: uploadedImageURLs,
         quantity: canvasImages.length,
         rate: costPerInch,
         subtotal: localSubtotal,
@@ -143,7 +153,7 @@ const Checkout = () => {
       // Submit order
       const orderPayload = {
         customerId: auth.currentUser?.uid || 'unknown',
-        images: canvasImages,
+        images: uploadedImageURLs,
         quantity: canvasImages.length,
         rate: costPerInch,
         subtotal: localSubtotal,
@@ -176,8 +186,36 @@ const Checkout = () => {
     }
   };
 
+  // Overlay for loading
   return (
-    <Box sx={{ display: 'flex', gap: 4, flexWrap: 'wrap', p: 4 }}>
+    <>
+      {loading && (
+        <Box sx={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          width: '100vw',
+          height: '100vh',
+          backgroundColor: 'rgba(0, 0, 0, 0.6)',
+          zIndex: 1300,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: 'white',
+          textAlign: 'center',
+        }}>
+          <Box sx={{
+            width: '16px',
+            height: '16px',
+            borderRadius: '50%',
+            backgroundColor: '#00e676',
+            marginBottom: 2,
+          }} />
+          <Typography variant="h6">Processing, please do not close the tab.</Typography>
+        </Box>
+      )}
+      <Box sx={{ display: 'flex', gap: 4, flexWrap: 'wrap', p: 4 }}>
       <Box sx={{ flex: 1, minWidth: 300 }}>
         <Paper elevation={3} sx={{ p: 3 }}>
           <Typography variant="h5" gutterBottom>Order Summary</Typography>
@@ -271,6 +309,7 @@ const Checkout = () => {
         </Paper>
       </Box>
     </Box>
+    </>
   );
 };
 

@@ -5,6 +5,7 @@ import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'fire
 import { auth } from '../firebase';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { getFirestore, doc, getDoc } from 'firebase/firestore';
+
 import { Container, Typography, TextField, Button, Paper, Box } from '@mui/material';
 import { CircularProgress } from '@mui/material';
 import { getAuth } from "firebase/auth";
@@ -21,35 +22,50 @@ function Login() {
     setError('');
     setIsLoading(true);
 
+    // Support for Firebase Functions Emulator on localhost
     try {
       if (isLogin) {
         const userCredential = await signInWithEmailAndPassword(auth, email, password);
-        const token = await userCredential.user.getIdToken();
-        localStorage.setItem('token', token);
         // Force token refresh
         await userCredential.user.getIdToken(true);
+        const token = await userCredential.user.getIdToken();
+        localStorage.setItem('token', token);
+
+        // Give Firebase a moment to finalize auth
+        await new Promise(resolve => setTimeout(resolve, 500));
 
         const db = getFirestore();
         const userDocRef = doc(db, 'users', userCredential.user.uid);
         const userDocSnap = await getDoc(userDocRef);
 
         if (userDocSnap.exists() && userDocSnap.data().role === 1) {
-          const functions = getFunctions();
           console.log("Granting admin claim for user:", userCredential.user.uid);
-          const grantAdmin = httpsCallable(functions, 'grantAdminClaimIfEligible');
+          const grantAdmin = httpsCallable('grantAdminClaimIfEligible');
           try {
-            await grantAdmin({ data: userCredential.user.uid });
+            await grantAdmin();
           } catch (e) {
             console.warn("Admin claim not granted:", e.message);
           }
         }
 
-        navigate('/');
+        const params = new URLSearchParams(window.location.search);
+        const redirectPath = params.get('redirect');
+        if (redirectPath) {
+          navigate(redirectPath);
+        } else {
+          navigate('/');
+        }
       } else {
         const userCredential = await createUserWithEmailAndPassword(auth, email, password);
         const token = await userCredential.user.getIdToken();
         localStorage.setItem('token', token);
-        navigate('/');
+        const params = new URLSearchParams(window.location.search);
+        const redirectPath = params.get('redirect');
+        if (redirectPath) {
+          navigate(redirectPath);
+        } else {
+          navigate('/');
+        }
       }
     } catch (err) {
       setError(err.message);

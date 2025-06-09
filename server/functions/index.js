@@ -2,6 +2,7 @@
 exports.submitOrder = require('./submitOrder').submitOrder;
 exports.createAccount = require('./createAccount').createAccount;
 exports.updateDoc = require('./updateDoc').updateDoc;
+exports.refreshToken = require('./refreshToken').refreshToken
 exports.grantAdminClaimIfEligible = require('./grantAdminClaimIfEligible').grantAdminClaimIfEligible;
 
 
@@ -68,40 +69,3 @@ exports.createPaymentIntent = onRequest({ secrets: [STRIPE_SECRET_KEY] }, async 
     res.status(500).json({ error: "Failed to create payment intent" });
   }
 });
-
-exports.refreshFreshBooksToken = onSchedule(
-  { schedule: "every 11 hours", secrets: [FRESHBOOKS_CLIENT_SECRET, FRESHBOOKS_REFRESH_TOKEN] },
-  async () => {
-    const client_id = "b7d9ae4f2530780131f8dee42be482ca310923c9a56cb83171f22a8a8308c8c9";
-    const client_secret = FRESHBOOKS_CLIENT_SECRET.value();
-    const refresh_token = FRESHBOOKS_REFRESH_TOKEN.value();
-
-    try {
-      const response = await fetch("https://api.freshbooks.com/auth/oauth/token", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          grant_type: "refresh_token",
-          refresh_token,
-          client_id,
-          client_secret,
-        }),
-      });
-
-      const data = await response.json();
-
-      if (!data.access_token) {
-        console.error("❌ Failed to refresh FreshBooks token:", data);
-        return;
-      }
-
-      execSync(`firebase functions:secrets:set FRESHBOOKS_TOKEN --data "${data.access_token}"`, {
-        stdio: "inherit",
-      });
-
-      console.log("✅ FreshBooks access token refreshed and updated in Secret Manager");
-    } catch (err) {
-      console.error("❌ Error refreshing FreshBooks token:", err);
-    }
-  }
-);
