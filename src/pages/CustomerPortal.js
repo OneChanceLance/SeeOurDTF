@@ -3,6 +3,8 @@ import ImageArranger from '.././components/dtf/ImageArranger';
 import ProceedToCheckout from '.././components/dtf/ptc';
 import UploadButton from '../components/dtf/UploadButton';
 import ArrangeButton from '../components/dtf/ArrangeButton';
+import { auth } from '../firebase';
+import { useNavigate } from 'react-router-dom';
 
 function App() {
   const [images, setImages] = useState([]);
@@ -14,26 +16,18 @@ function App() {
   const [pictures, setPictures] = useState([]);
   const arrangerRef = useRef();
 
-  // Load saved session data on mount
-  useEffect(() => {
-    const saved = localStorage.getItem('imageSession');
-    if (saved) {
-      try {
-        setImages(JSON.parse(saved));
-      } catch (e) {
-        console.error('Failed to parse saved session images:', e);
-      }
-    }
-  }, []);
+  const navigate = useNavigate();
 
-  // Save session data whenever images change
   useEffect(() => {
-    try {
-      localStorage.setItem('imageSession', JSON.stringify(images));
-    } catch (e) {
-      console.error('Failed to save session images:', e);
-    }
-  }, [images]);
+    const unsubscribe = auth.onAuthStateChanged(user => {
+      if (!user) {
+        sessionStorage.setItem('redirectAfterLogin', window.location.pathname);
+        const redirectTo = encodeURIComponent(window.location.pathname);
+        navigate(`/login?redirect=${redirectTo}`);
+      }
+    });
+    return () => unsubscribe();
+  }, []);
 
   return (
     <div style={{ padding: 20, maxWidth: "65rem",
@@ -115,14 +109,16 @@ function App() {
               }}
             />
           {previewImages.length > 0 && (
-            <ProceedToCheckout
-              images={images}
-              previewImages={previewImages}
-              totalCanvasArea={squareInches}
-              totalCost={totalCost}
-              totalImages={totalImages}
-              pictures={pictures}
-            />
+            <>
+              <ProceedToCheckout
+                images={images}
+                previewImages={previewImages}
+                totalCanvasArea={squareInches}
+                totalCost={totalCost}
+                totalImages={totalImages}
+                pictures={pictures}
+              />
+            </>
           )}
         </div>
       )}

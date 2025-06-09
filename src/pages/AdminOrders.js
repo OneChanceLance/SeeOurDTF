@@ -31,15 +31,6 @@ export default function OrdersPage() {
   const [users, setUsers] = useState([]);
   const [isAuthorized, setIsAuthorized] = useState(null);
 
-  const fetchUsers = async () => {
-    try {
-      const response = await fetch("/api/users");
-      const usersData = await response.json();
-      setUsers(usersData);
-    } catch (error) {
-      console.error("❌ Failed to fetch users from API:", error);
-    }
-  };
 
   const fetchOrders = async () => {
     try {
@@ -221,9 +212,14 @@ export default function OrdersPage() {
           </Box>
 
           <Box sx={{ flexGrow: 1, p: 3 }}>
-            {selectedPage === "admin" && <AdminPanel />}
+            {selectedPage === "admin" && (
+              <Box>
+                <AdminPanel />
+              </Box>
+            )}
             {selectedPage === "orders" && (
               <OrdersPanel
+                key="orders-panel"
                 orders={orders}
                 users={users}
                 fetchOrders={fetchOrders}

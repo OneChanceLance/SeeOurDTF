@@ -9,11 +9,10 @@ const fetch = require("node-fetch");
 const { findFreshbooksClientIdForUser } = require("./utils/clientSearch");
 const { createFreshbooksClient } = require("./utils/clientCreate");
 
-const FRESHBOOKS_TOKEN = defineSecret("FRESHBOOKS_TOKEN");
 const FRESHBOOKS_ACCOUNT_ID = defineSecret("FRESHBOOKS_ACCOUNT_ID");
 
 exports.createAccount = onRequest(
-  { secrets: [FRESHBOOKS_TOKEN, FRESHBOOKS_ACCOUNT_ID] },
+  { secrets: [FRESHBOOKS_ACCOUNT_ID] },
   async (req, res) => {
     res.set("Access-Control-Allow-Origin", "*");
     res.set("Access-Control-Allow-Methods", "POST, OPTIONS");
@@ -47,11 +46,6 @@ exports.createAccount = onRequest(
       });
     }
 
-    if (!FRESHBOOKS_TOKEN || !FRESHBOOKS_ACCOUNT_ID) {
-      return res
-        .status(500)
-        .json({ message: "FreshBooks credentials are not configured." });
-    }
 
     const normalizedEmail = email.trim().toLowerCase();
 
@@ -81,10 +75,20 @@ exports.createAccount = onRequest(
 
       // Ensure the FreshBooks client exists for this email (create if needed)
       let clientId;
+      let freshbooksToken;
       try {
+        const tokenDoc = await db.collection("tokens").doc("freshbooks").get();
+        const tokenData = tokenDoc.data();
+
+        if (!tokenDoc.exists || !tokenData?.access_token) {
+          throw new Error("No valid FreshBooks token found in Firestore");
+        }
+
+        freshbooksToken = tokenData.access_token;
+
         clientId = await findFreshbooksClientIdForUser(
           newUserRecord.uid,
-          FRESHBOOKS_TOKEN.value(),
+          freshbooksToken,
           FRESHBOOKS_ACCOUNT_ID.value()
         );
         console.log("✅ Found existing FreshBooks client with ID:", clientId);
@@ -92,16 +96,15 @@ exports.createAccount = onRequest(
       } catch (searchErr) {
         console.warn("⚠️ No existing FreshBooks client found. Creating new one...");
         console.log("📧 Email used for FreshBooks client:", normalizedEmail);
-        const tokenVal = FRESHBOOKS_TOKEN.value();
         const accountIdVal = FRESHBOOKS_ACCOUNT_ID.value();
-        console.log("📛 [fallback check] FRESHBOOKS_TOKEN:", tokenVal);
+        console.log("📛 [fallback check] FRESHBOOKS_TOKEN:", freshbooksToken);
         console.log("📛 [fallback check] FRESHBOOKS_ACCOUNT_ID:", accountIdVal);
 
         clientId = await createFreshbooksClient({
           email: normalizedEmail,
           firstName,
           lastName,
-          freshbooksToken: tokenVal,
+          freshbooksToken,
           freshbooksAccountId: accountIdVal
         });
         console.log("✅ Created new FreshBooks client with ID:", clientId);

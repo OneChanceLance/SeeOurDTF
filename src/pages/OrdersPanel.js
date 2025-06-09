@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from "react";
+import { onAuthStateChanged } from "firebase/auth";
+import { auth } from "../firebase";
 import JSZip from "jszip";
 import { saveAs } from "file-saver";
 import {
@@ -39,7 +41,7 @@ function OrdersPanel({ orders, users, fetchOrders }) {
 
     await Promise.all(
       order.images.map(async (img, i) => {
-        const response = await fetch(img.url);
+        const response = await fetch(img);
         const blob = await response.blob();
         folder.file(`image-${i + 1}.png`, blob);
       })
@@ -49,7 +51,9 @@ function OrdersPanel({ orders, users, fetchOrders }) {
     saveAs(content, `${lastName}.zip`);
   };
 
-  useEffect(() => {
+useEffect(() => {
+  const unsubscribe = onAuthStateChanged(auth, (user) => {
+    if (!user) return;
     const fetchUsers = async () => {
       const newUserDetails = { ...userDetails };
       for (const order of orders) {
@@ -66,9 +70,10 @@ function OrdersPanel({ orders, users, fetchOrders }) {
       }
       setUserDetails(newUserDetails);
     };
-
     if (orders.length > 0) fetchUsers();
-  }, [orders]);
+  });
+  return () => unsubscribe();
+}, [orders]);
 
 useEffect(() => {
   // Sort orders by createdAt descending before using them for initial statuses
@@ -351,8 +356,8 @@ useEffect(() => {
                           variant="outlined"
                           color="info"
                           onClick={() => {
-                            if (order.invoice) {
-                              const newTab = window.open(order.invoice, "_blank");
+                            if (order.invoice.pdfUrl) {
+                              const newTab = window.open(order.invoice.pdfUrl, "_blank");
                               if (!newTab || newTab.closed || typeof newTab.closed === 'undefined') {
                                 alert("Popup blocked! Please allow popups for this site to view the invoice.");
                               }
@@ -392,14 +397,14 @@ useEffect(() => {
                         {order.images.length > 0 ? (
                           order.images.map((img, index) => (
                             <Box
-                              key={index}
+                              key={`${order._id}_img_${index}`}
                               sx={{
                                 width: "calc(33.33% - 16px)",
                                 minWidth: 180,
                               }}
                             >
                               <img
-                                src={img.url}
+                                src={img}
                                 alt={`Canvas Preview ${index + 1}`}
                                 style={{
                                   width: "25%",
