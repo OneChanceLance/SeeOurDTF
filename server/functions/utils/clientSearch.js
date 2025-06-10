@@ -36,6 +36,23 @@ async function findFreshbooksClientIdForUser(userId, freshbooksToken, freshbooks
 
     const data = await res.json();
 
+    if (data?.errno === 1003) {
+      console.warn("🔄 FreshBooks token expired during client search. Attempting refresh...");
+      const { refreshToken } = require("../refreshToken");
+      await refreshToken.run();
+
+      // Re-fetch the updated token
+      const refreshedDoc = await admin.firestore().collection("tokens").doc("freshbooks").get();
+      const refreshedData = refreshedDoc.data();
+      if (refreshedDoc.exists && refreshedData?.access_token) {
+        freshbooksToken = refreshedData.access_token;
+        console.log("✅ Token refreshed. Retrying client search on same page...");
+        continue;
+      } else {
+        throw new Error("Token refresh failed or access_token missing.");
+      }
+    }
+
     if (data.response?.errors) {
       console.error(`❌ FreshBooks API error: ${JSON.stringify(data.response.errors)}`);
       throw new Error(`FreshBooks client fetch error: ${JSON.stringify(data.response.errors)}`);

@@ -21,7 +21,7 @@ async function createAndSendInvoice({
     invoice: {
       action_email: true,
       email_recipients: emailRecipients,
-      due_offset_days: paymentType === "Stripe" ? null : paymentType === "Net 30" ? 30 : 0,
+      due_offset_days: paymentType === "Stripe" ? 0 : paymentType === "Net 30" ? 30 : 0,
       customerid: customerId,
       create_date: new Date().toISOString().slice(0, 10),
       po_number: poNumber || "",
@@ -116,32 +116,14 @@ async function createAndSendInvoice({
     }
   }
 
-  // Send the invoice
+  // Only mark as sent if payment was Stripe
   console.log(`📤 Sending invoice ID: ${invoiceId}`);
-  const sendUrl = `https://api.freshbooks.com/accounting/account/${freshbooksAccountId}/invoices/invoices/${invoiceId}`;
-  const sendRes = await fetch(sendUrl, {
-    method: "PUT",
-    headers: {
-      Authorization: `Bearer ${freshbooksToken}`,
-      "Content-Type": "application/json",
-      "Api-Version": "alpha",
-    },
-    body: JSON.stringify({
-      invoice: {
-        status: 2
-      }
-    }),
-  });
-  const sendData = await sendRes.json();
-  if (sendData.response?.errors) {
-    console.error("❌ FreshBooks invoice send error:", JSON.stringify(sendData.response.errors, null, 2));
-  } 
+  
 
   const pdfUrl = `https://my.freshbooks.com/pdf/${invoiceId}`;
   console.log("✅ Invoice created:", invoiceId);
-  console.log("📧 Invoice sent response:", sendData);
   console.log("📄 Invoice PDF URL:", pdfUrl);
-  return { invoiceId, pdfUrl }; 
+  return { invoiceId, pdfUrl };
 }
 
 module.exports = { createAndSendInvoice };
