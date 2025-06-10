@@ -14,6 +14,7 @@ import Signup from './pages/Signup'; // Import the Signup component
 import CustomerProfile from './pages/CustomerProfile';
 import OrderSuccess from './pages/OrderSuccess';
 import HomePage from './pages/HomePage';
+import ContactPage from './pages/ContactPage';
 
 function App() {
   return (
@@ -32,6 +33,7 @@ function App() {
             <Route path="/profile" element={<CustomerProfile />} />
             <Route path="/oauth/callback" element={<h1>Woah there, what are you doing here?</h1>} />
             <Route path="/completed/:orderid" element={<OrderSuccess />} />
+            <Route path="/contact" element={<ContactPage />} />
           </Routes>
         </main>
         <Footer class="footer"/>

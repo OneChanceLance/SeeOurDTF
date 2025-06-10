@@ -12,6 +12,7 @@ const { execSync } = require("child_process");
 const { type } = require("os");
 const { processImages } = require("./utils/imageHelper");
 const { createAndSendInvoice } = require("./utils/invoiceCreation");
+const { sendOrderConfirmationEmail } = require('./sendEmail');
 const { findFreshbooksClientIdForUser } = require("./utils/clientSearch");
 
 const FRESHBOOKS_ACCOUNT_ID = defineSecret("FRESHBOOKS_ACCOUNT_ID");
@@ -123,7 +124,7 @@ exports.submitOrder = onRequest(
           ...req.body,
           images: [],
           status: "Pending",
-          createdAt: admin.firestore.FieldValue.serverTimestamp()
+          //createdAt: admin.firestore.FieldValue.serverTimestamp()
         };
 
         console.log("📝 Creating Firestore pre-order:", preOrder);
@@ -230,7 +231,87 @@ exports.submitOrder = onRequest(
               .doc(docRef.id)
               .update({ invoice: invoiceUrl });
             console.log("📎 Invoice URL attached to Firestore order");
-          } catch (err) { }
+            try {
+                    // Professionally styled confirmation email template
+                    const confirmationHtml = `
+                      <div style="font-family: 'Anek Latin', sans-serif; background-color: #f5f7fa; padding: 40px;">
+                        <div style="max-width: 600px; margin: auto; background-color: white; border-radius: 10px; overflow: hidden; box-shadow: 0 5px 15px rgba(0,0,0,0.1);">
+                          <div style="background-color: #1e1e2f; padding: 20px; text-align: center;">
+                            <h1 style="color: #ffffff; margin: 0;">See Our Designs</h1>
+                            <p style="color: #cfcfcf; margin: 5px 0 0;">Order Confirmation</p>
+                          </div>
+                          <div style="padding: 30px;">
+                            <h2 style="color: #333;">🎉 Thank you for your order!</h2>
+                            <p style="color: #555;">We're excited to get started on your custom design. Your order has been successfully received and is now being processed.</p>
+
+                            <div style="margin: 30px 0; border-top: 1px solid #eee; padding-top: 20px;">
+                              <p style="margin: 0; font-size: 16px;">You can view your invoice by clicking the button below:</p>
+                              <div style="text-align: center; margin-top: 20px;">
+                                <a href="${invoiceUrl}" target="_blank" style="display: inline-block; padding: 12px 24px; background-color: #0077cc; color: white; text-decoration: none; border-radius: 6px; font-weight: bold;">View Invoice</a>
+                              </div>
+                            </div>
+
+                            <p style="color: #777;">If you have any questions or special requests, feel free to reply to this email or contact us at <a href="mailto:cs@seeourdesigns.com">cs@seeourdesigns.com</a>.</p>
+                          </div>
+                          <div style="background-color: #f0f0f0; text-align: center; padding: 15px; font-size: 12px; color: #999;">
+                            &copy; ${new Date().getFullYear()} See Our Designs. All rights reserved.
+                          </div>
+                        </div>
+                      </div>
+                    `.replace("{{invoiceUrl}}", invoiceUrl);
+                    await sendOrderConfirmationEmail({
+                      to: clientEmail,
+                      subject: `Your Order with See Our Designs is Confirmed!`,
+                      html: confirmationHtml
+                    });
+                    console.log("📧 Confirmation email sent to", clientEmail);
+                  } catch (emailErr) {
+                    console.error("❌ Failed to send confirmation email:", emailErr.stack || emailErr);
+                  }
+          } catch (err) {
+            console.error("❌ Error while creating FreshBooks invoice:", err.stack || err);
+
+            // Check for errno 1003 and try to refresh token once
+            const maybeResponse = err.response || err;
+            if (maybeResponse?.errno === 1003) {
+              console.warn("🔄 FreshBooks token expired. Attempting refresh...");
+              try {
+                const { refreshToken } = require("./refreshToken");
+                await refreshToken.run();
+
+                // Retry the invoice creation
+                const refreshedDoc = await db.collection("tokens").doc("freshbooks").get();
+                const refreshedData = refreshedDoc.data();
+                if (refreshedDoc.exists && refreshedData?.access_token) {
+                  freshbooksToken = refreshedData.access_token;
+                  console.log("✅ Token refreshed, retrying invoice creation...");
+                  const invoiceUrl = await createAndSendInvoice({
+                    pictures,
+                    invoiceNumber,
+                    paymentType: paymentTerms,
+                    emailRecipients: [clientEmail],
+                    client_email: clientEmail,
+                    customerId: fbClientId,
+                    freshbooksToken,
+                    freshbooksAccountId: FRESHBOOKS_ACCOUNT_ID.value(),
+                    rate,
+                    returnPdfUrl: true
+                  });
+                  await db.collection("orders").doc(docRef.id).update({ invoice: invoiceUrl });
+                  console.log("📎 Invoice URL attached after retry");
+                  // Send confirmation email to client
+                  
+                } else {
+                  throw new Error("Token refresh failed or no valid token returned.");
+                }
+              } catch (refreshErr) {
+                console.error("❌ Token refresh and retry failed:", refreshErr.stack || refreshErr);
+                await db.collection("orders").doc(docRef.id).delete();
+              }
+            } else {
+              await db.collection("orders").doc(docRef.id).delete();
+            }
+          }
         }
 
         console.log("✅ Order flow complete. Background processing done.");

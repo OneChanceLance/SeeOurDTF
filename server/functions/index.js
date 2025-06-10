@@ -4,7 +4,8 @@ exports.createAccount = require('./createAccount').createAccount;
 exports.updateDoc = require('./updateDoc').updateDoc;
 exports.refreshToken = require('./refreshToken').refreshToken
 exports.grantAdminClaimIfEligible = require('./grantAdminClaimIfEligible').grantAdminClaimIfEligible;
-
+exports.refreshTokenScheduled = require('./refreshToken').refreshTokenScheduled
+const { sendOrderConfirmationEmail } = require('./sendEmail');
 
 const { onRequest } = require("firebase-functions/v2/https");
 const { admin, db } = require('./firebaseAdmin');

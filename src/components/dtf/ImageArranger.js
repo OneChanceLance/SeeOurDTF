@@ -5,7 +5,7 @@ import { Box, Button } from "@mui/material";
 
 const SHEET_WIDTH_IN = 22;
 const SHEET_HEIGHT_IN = 48;
-const DPI = 100;
+const DPI = 72;
 
 const PAGE_WIDTH = SHEET_WIDTH_IN * DPI;
 const PAGE_HEIGHT = SHEET_HEIGHT_IN * DPI;
@@ -237,6 +237,7 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
               widthIn: img.widthIn.toFixed(2),
               heightIn: img.heightIn.toFixed(2),
               name: img.name || "Unnamed",
+              file: img.src,
             }));
             const payload = {
               previewImages,

@@ -94,6 +94,33 @@ exports.createAccount = onRequest(
         console.log("✅ Found existing FreshBooks client with ID:", clientId);
         await newUserDocRef.update({ freshbooksClientId: clientId });
       } catch (searchErr) {
+        const errCode = searchErr?.errno;
+        if (errCode === 1003) {
+          console.warn("🔄 FreshBooks token expired. Attempting refresh...");
+          const { refreshToken } = require("./refreshToken");
+          await refreshToken.run();
+
+          const refreshedDoc = await db.collection("tokens").doc("freshbooks").get();
+          const refreshedData = refreshedDoc.data();
+          if (refreshedDoc.exists && refreshedData?.access_token) {
+            freshbooksToken = refreshedData.access_token;
+            console.log("✅ Token refreshed, retrying FreshBooks client search...");
+            try {
+              clientId = await findFreshbooksClientIdForUser(
+                newUserRecord.uid,
+                freshbooksToken,
+                FRESHBOOKS_ACCOUNT_ID.value()
+              );
+              await newUserDocRef.update({ freshbooksClientId: clientId });
+              return res.status(201).json({ success: true, uid, freshbooksClientId: clientId });
+            } catch (retryErr) {
+              console.warn("⚠️ Retry failed. Proceeding to create new client...");
+            }
+          } else {
+            throw new Error("Token refresh failed or access_token missing.");
+          }
+        }
+
         console.warn("⚠️ No existing FreshBooks client found. Creating new one...");
         console.log("📧 Email used for FreshBooks client:", normalizedEmail);
         const accountIdVal = FRESHBOOKS_ACCOUNT_ID.value();

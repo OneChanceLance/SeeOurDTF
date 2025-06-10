@@ -73,6 +73,15 @@ const Checkout = () => {
       uploadedImageURLs.push(downloadURL);
     }
 
+    for (let i = 0; i < pictures.length; i++) {
+      const picture = pictures[i];
+      const imageData = picture.file;
+      const filePath = `pictures/${userId}/${Date.now()}_${i}.png`;
+      const storageRef = ref(storage, filePath);
+      await uploadString(storageRef, imageData, 'data_url');
+      delete picture.file;
+      }
+
     console.log("✅ net30Approved:", net30Approved);
     if (net30Approved) {
       // Handle Net 30 logic

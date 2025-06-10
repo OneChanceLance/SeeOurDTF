@@ -36,63 +36,67 @@ function OrdersPanel({ orders, users, fetchOrders }) {
 
   const handleDownloadAll = async (order) => {
     const zip = new JSZip();
-    const lastName = userDetails[order.customerId]?.lastName || "order";
-    const folder = zip.folder(lastName);
+    const customerId = order.customerId;
+    const docRef = doc(db, "users", customerId);
+    const docSnap = await getDoc(docRef);
+    const userData = docSnap.exists() ? docSnap.data() : {};
+    const folderName = userData.freshbooksClientId?.organization || userData.lastName || "order";
+    const folder = zip.folder(folderName);
 
     await Promise.all(
       order.images.map(async (img, i) => {
-        const response = await fetch(img);
+        const response = await fetch(img.url || img);
         const blob = await response.blob();
         folder.file(`image-${i + 1}.png`, blob);
       })
     );
 
     const content = await zip.generateAsync({ type: "blob" });
-    saveAs(content, `${lastName}.zip`);
+    saveAs(content, `${folderName}.zip`);
   };
 
-useEffect(() => {
-  const unsubscribe = onAuthStateChanged(auth, (user) => {
-    if (!user) return;
-    const fetchUsers = async () => {
-      const newUserDetails = { ...userDetails };
-      for (const order of orders) {
-        const customerId = order.customerId;
-        if (!newUserDetails[customerId]) {
-          const docRef = doc(db, "users", customerId);
-          const docSnap = await getDoc(docRef);
-          if (docSnap.exists()) {
-            newUserDetails[customerId] = docSnap.data();
-          } else {
-            newUserDetails[customerId] = { firstName: "Loading", lastName: "" };
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (!user) return;
+      const fetchUsers = async () => {
+        const newUserDetails = { ...userDetails };
+        for (const order of orders) {
+          const customerId = order.customerId;
+          if (!newUserDetails[customerId]) {
+            const docRef = doc(db, "users", customerId);
+            const docSnap = await getDoc(docRef);
+            if (docSnap.exists()) {
+              newUserDetails[customerId] = docSnap.data();
+            } else {
+              newUserDetails[customerId] = { firstName: "Loading", lastName: "" };
+            }
           }
         }
-      }
-      setUserDetails(newUserDetails);
-    };
-    if (orders.length > 0) fetchUsers();
-  });
-  return () => unsubscribe();
-}, [orders]);
+        setUserDetails(newUserDetails);
+      };
+      if (orders.length > 0) fetchUsers();
+    });
+    return () => unsubscribe();
+  }, [orders]);
 
-useEffect(() => {
-  // Sort orders by createdAt descending before using them for initial statuses
-  const sortedOrders = [...orders].sort((a, b) => {
-    const aDate =
-      a.createdAt?.toDate?.() ??
-      (typeof a.createdAt === "string" ? new Date(a.createdAt) : null);
-    const bDate =
-      b.createdAt?.toDate?.() ??
-      (typeof b.createdAt === "string" ? new Date(b.createdAt) : null);
-    if (!aDate || !bDate) return 0;
-    return bDate - aDate;
-  });
-  const initialStatuses = {};
-  sortedOrders.forEach((order) => {
-    initialStatuses[order.id] = order.status;
-  });
-  setOrderStatusUpdates(initialStatuses);
-}, [orders]);
+  useEffect(() => {
+    // Sort orders by createdAt descending before using them for initial statuses
+    const sortedOrders = [...orders].sort((a, b) => {
+      const aDate =
+        a.createdAt?.toDate?.() ??
+        (typeof a.createdAt === "string" ? new Date(a.createdAt) : null);
+      const bDate =
+        b.createdAt?.toDate?.() ??
+        (typeof b.createdAt === "string" ? new Date(b.createdAt) : null);
+      if (!aDate || !bDate) return 0;
+      return bDate - aDate;
+    });
+    const initialStatuses = {};
+    sortedOrders.forEach((order) => {
+      initialStatuses[order.id] = order.status;
+    });
+    setOrderStatusUpdates(initialStatuses);
+  }, [orders]);
 
   const handleStatusChange = (orderId, newStatus) => {
     setOrderStatusUpdates((prev) => ({
@@ -196,14 +200,14 @@ useEffect(() => {
                               currentStatus === "Pending"
                                 ? "#fdd835" // Yellow
                                 : currentStatus === "Downloaded"
-                                ? "#4fc3f7" // Light Blue
-                                : currentStatus === "In Progress"
-                                ? "#64b5f6" // Blue
-                                : currentStatus === "Completed"
-                                ? "#81c784" // Green
-                                : currentStatus === "Cancelled"
-                                ? "#e57373" // Red
-                                : "#bdbdbd", // Grey for unknown
+                                  ? "#4fc3f7" // Light Blue
+                                  : currentStatus === "In Progress"
+                                    ? "#64b5f6" // Blue
+                                    : currentStatus === "Completed"
+                                      ? "#81c784" // Green
+                                      : currentStatus === "Cancelled"
+                                        ? "#e57373" // Red
+                                        : "#bdbdbd", // Grey for unknown
                             color: "white",
                             fontSize: 12,
                             fontWeight: "bold",
@@ -265,8 +269,8 @@ useEffect(() => {
                                 status === "Pending"
                                   ? "warning"
                                   : status === "Downloaded"
-                                  ? "info"
-                                  : "primary"
+                                    ? "info"
+                                    : "primary"
                               }
                               size="small"
                               onClick={async () => {
