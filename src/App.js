@@ -15,6 +15,8 @@ import CustomerProfile from './pages/CustomerProfile';
 import OrderSuccess from './pages/OrderSuccess';
 import HomePage from './pages/HomePage';
 import ContactPage from './pages/ContactPage';
+import ArtServicesTemp from './pages/ArtServicesTemp';
+import ArtServices from './pages/ArtServices';
 
 function App() {
   return (
@@ -34,6 +36,8 @@ function App() {
             <Route path="/oauth/callback" element={<h1>Woah there, what are you doing here?</h1>} />
             <Route path="/completed/:orderid" element={<OrderSuccess />} />
             <Route path="/contact" element={<ContactPage />} />
+            <Route path="/art-services" element={<ArtServicesTemp />} />
+                        <Route path="/art" element={<ArtServices />} />
           </Routes>
         </main>
         <Footer class="footer"/>

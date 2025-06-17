@@ -71,6 +71,7 @@ exports.createAccount = onRequest(
         rate: 0.04,
         role: 3,
         net30Approved: false,
+        stripeFee: true,
       });
 
       // Ensure the FreshBooks client exists for this email (create if needed)

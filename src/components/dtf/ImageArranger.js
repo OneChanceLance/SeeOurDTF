@@ -124,17 +124,27 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
       const page = pages[pages.length - 1];
 
       if (rotated) {
+        if (!imgObj.image) {
+          console.warn("⚠️ Skipping image without valid draw source:", imgObj);
+          return;
+        }
+        const imageToDraw = imgObj.image;
         ctx.save();
         ctx.translate(cursorX + h, cursorY);
         ctx.rotate(Math.PI / 2);
-        ctx.drawImage(imgObj.image, 0, 0, w, h);
+        ctx.drawImage(imageToDraw, 0, 0, w, h);
         ctx.restore();
         page.pageMaxY = Math.max(page.pageMaxY, cursorY + w + IMAGE_PADDING);
         cursorX += h + GAP;
         rowHeight = Math.max(rowHeight, w);
       } else {
+        if (!imgObj.image) {
+          console.warn("⚠️ Skipping image without valid draw source:", imgObj);
+          return;
+        }
+        const imageToDraw = imgObj.image;
         ctx.drawImage(
-          imgObj.image,
+          imageToDraw,
           cursorX + IMAGE_PADDING / 2,
           cursorY + IMAGE_PADDING / 2,
           w,

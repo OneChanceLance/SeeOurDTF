@@ -124,7 +124,7 @@ exports.submitOrder = onRequest(
           ...req.body,
           images: [],
           status: "Pending",
-          //createdAt: admin.firestore.FieldValue.serverTimestamp()
+          createdAt: admin.firestore.FieldValue.serverTimestamp()
         };
 
         console.log("📝 Creating Firestore pre-order:", preOrder);
@@ -221,6 +221,7 @@ exports.submitOrder = onRequest(
               emailRecipients: [clientEmail],
               client_email: clientEmail,
               customerId: fbClientId,
+              userId,
               freshbooksToken,
               freshbooksAccountId: FRESHBOOKS_ACCOUNT_ID.value(),
               rate,

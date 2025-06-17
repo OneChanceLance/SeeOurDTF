@@ -1,6 +1,8 @@
 // utils/invoiceCreation.js
 const fetch = require("node-fetch");
 const { defineSecret } = require("firebase-functions/params");
+const { getStorage } = require("firebase-admin/storage");
+const { getFirestore } = require("firebase-admin/firestore");
 
 async function createAndSendInvoice({
   pictures,
@@ -8,6 +10,7 @@ async function createAndSendInvoice({
   poNumber,
   emailRecipients,
   customerId,
+  userId,
   freshbooksToken,
   freshbooksAccountId,
   rate,
@@ -16,6 +19,11 @@ async function createAndSendInvoice({
   if (!customerId) {
     throw new Error("customerId is required to create an invoice.");
   }
+
+  const db = getFirestore();
+  const userDoc = await db.collection("users").doc(userId).get();
+  const stripeFeeEnabled = userDoc.exists && userDoc.data().stripeFee === true;
+
   // Build the invoice payload
   const body = {
     invoice: {
@@ -29,22 +37,40 @@ async function createAndSendInvoice({
       currency_code: "USD",
       language: "en",
       number: invoiceNumber || undefined,
-      lines: pictures.map((pic) => ({
-        type: 0,
-        name: `DTF`,
-        description: `${pic.name} ${pic.widthIn}x${pic.heightIn} @ ${rate} per square inch`,
-        qty: pic.quantity,
-        amount: {
-          amount: (pic.widthIn * pic.heightIn * rate * pic.quantity)
-            .toFixed(2)
-            .toString(),
-          code: "USD",
-        },
-        unit_cost: {
-          amount: (pic.widthIn * pic.heightIn * rate).toFixed(2).toString(),
-          code: "USD",
-        },
-      })),
+      lines: [
+        ...pictures.map((pic) => ({
+          type: 0,
+          name: `DTF`,
+          description: `${pic.name} ${pic.widthIn}x${pic.heightIn} @ ${rate} per square inch`,
+          qty: pic.quantity,
+          amount: {
+            amount: (pic.widthIn * pic.heightIn * rate * pic.quantity).toFixed(2).toString(),
+            code: "USD",
+          },
+          unit_cost: {
+            amount: (pic.widthIn * pic.heightIn * rate).toFixed(2).toString(),
+            code: "USD",
+          },
+        })),
+        ...(stripeFeeEnabled ? [{
+          type: 0,
+          name: "Stripe CC Fee",
+          description: "3% credit card processing fee",
+          qty: 1,
+          amount: {
+            amount: (
+              pictures.reduce((sum, pic) => sum + pic.widthIn * pic.heightIn * rate * pic.quantity, 0) * 0.03
+            ).toFixed(2),
+            code: "USD"
+          },
+          unit_cost: {
+            amount: (
+              pictures.reduce((sum, pic) => sum + pic.widthIn * pic.heightIn * rate * pic.quantity, 0) * 0.03
+            ).toFixed(2),
+            code: "USD"
+          }
+        }] : [])
+      ]
     },
   };
   console.log("📤 Creating FreshBooks invoice with:", body);
@@ -75,6 +101,36 @@ async function createAndSendInvoice({
   if (!invoiceId) {
     throw new Error("FreshBooks did not return an invoice ID.");
   }
+
+  // Download invoice PDF from FreshBooks
+  const pdfDownloadUrl = `https://api.freshbooks.com/accounting/account/${freshbooksAccountId}/invoices/invoices/${invoiceId}/pdf`;
+
+  const pdfRes = await fetch(pdfDownloadUrl, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${freshbooksToken}`,
+      Accept: "application/pdf",
+    },
+  });
+
+  if (!pdfRes.ok) {
+    console.error("❌ Failed to fetch PDF:", await pdfRes.text());
+  }
+
+  const pdfBuffer = await pdfRes.buffer();
+
+  const storage = getStorage();
+  const bucket = storage.bucket();
+  const pdfFile = bucket.file(`invoices/${userId}/${invoiceId}.pdf`);
+
+  await pdfFile.save(pdfBuffer, {
+    metadata: {
+      contentType: "application/pdf",
+    },
+    public: true,
+  });
+
+  const publicPdfUrl = `https://storage.googleapis.com/${bucket.name}/invoices/${userId}/${invoiceId}.pdf`;
 
   // If Stripe payment, mark the invoice as paid
   if (paymentType === "Stripe") {
@@ -120,7 +176,7 @@ async function createAndSendInvoice({
   console.log(`📤 Sending invoice ID: ${invoiceId}`);
   
 
-  const pdfUrl = `https://my.freshbooks.com/pdf/${invoiceId}`;
+  const pdfUrl = publicPdfUrl;
   console.log("✅ Invoice created:", invoiceId);
   console.log("📄 Invoice PDF URL:", pdfUrl);
   return { invoiceId, pdfUrl };

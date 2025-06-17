@@ -35,10 +35,10 @@ const UserCard = ({ user: initialUser }) => {
       mb={1.5}
       borderRadius={3}
       boxShadow={3}
-      bgcolor="#f0f4ff"
+   sx={{backgroundColor: "rgb(30, 48, 99)"}}
     >
       <Accordion>
-        <AccordionSummary expandIcon={<MuiIcons.ExpandMore />}>
+        <AccordionSummary expandIcon={<MuiIcons.ExpandMore />} >
           <div>
             <Typography fontWeight="normal" fontSize="1.25rem">
               {user.freshbooksClientId?.organization ||
@@ -74,6 +74,7 @@ const UserCard = ({ user: initialUser }) => {
               color="white"
               fontSize="0.75rem"
               fontWeight="bold"
+              
               display="inline-block"
             >
               {user.role === 1
@@ -200,14 +201,14 @@ const UserCard = ({ user: initialUser }) => {
                     d="M8.891 15.107 15.11 8.89m-5.183-.52h.01m3.089 7.254h.01M14.08 3.902a2.849 2.849 0 0 0 2.176.902 2.845 2.845 0 0 1 2.94 2.94 2.849 2.849 0 0 0 .901 2.176 2.847 2.847 0 0 1 0 4.16 2.848 2.848 0 0 0-.901 2.175 2.843 2.843 0 0 1-2.94 2.94 2.848 2.848 0 0 0-2.176.902 2.847 2.847 0 0 1-4.16 0 2.85 2.85 0 0 0-2.176-.902 2.845 2.845 0 0 1-2.94-2.94 2.848 2.848 0 0 0-.901-2.176 2.848 2.848 0 0 1 0-4.16 2.849 2.849 0 0 0 .901-2.176 2.845 2.845 0 0 1 2.941-2.94 2.849 2.849 0 0 0 2.176-.901 2.847 2.847 0 0 1 4.159 0Z"
                   />
                 </svg>
-                                   <Typography
-                      variant="body1"
-                      display="flex"
-                      alignItems="center"
-                      fontWeight={5}
-                    >
-                    Set Rate
-                    </Typography>
+                <Typography
+                  variant="body1"
+                  display="flex"
+                  alignItems="center"
+                  fontWeight={5}
+                >
+                  Set Rate
+                </Typography>
               </Button>
               <FormGroup>
                 <FormControlLabel
@@ -224,7 +225,7 @@ const UserCard = ({ user: initialUser }) => {
                             updateData: { net30Approved: newValue },
                           });
                           console.log(
-                            `✅ Updated user ${user.id} Nnet30Approved to "${newValue}"`
+                            `✅ Updated user ${user.id} Net30Approved to "${newValue}"`
                           );
                           setUser({ ...user, net30Approved: newValue });
                         } catch (err) {
@@ -246,6 +247,45 @@ const UserCard = ({ user: initialUser }) => {
                       Net30
                     </Typography>
                   }
+                  sx={{ mb: -2 }}
+                />
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      checked={!!user.stripeFee}
+                      onChange={async (e) => {
+                        const newValue = e.target.checked;
+                        try {
+                          const functions = getFunctions();
+                          const updateFee = httpsCallable(functions, "updateDoc");
+                          await updateFee({
+                            docPath: `users/${user.id}`,
+                            updateData: { stripeFee: newValue },
+                          });
+                          console.log(
+                            `✅ Updated user ${user.id} stripeFee to "${newValue}"`
+                          );
+                          setUser({ ...user, stripeFee: newValue });
+                        } catch (err) {
+                          console.error(
+                            `❌ Failed to update user ${user.id}:`,
+                            err
+                          );
+                        }
+                      }}
+                    />
+                  }
+                  label={
+                    <Typography
+                      variant="body1"
+                      display="flex"
+                      alignItems="center"
+                      fontWeight={5}
+                    >
+                      Stripe fee
+                    </Typography>
+                  }
+                  sx={{ mb: -1 }}
                 />
               </FormGroup>
               {/* Price Prompt Dialog */}

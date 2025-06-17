@@ -3,18 +3,21 @@ import placeholder from "../images/transfers-placeholder.png"; // Adjust the pat
 
 function Banner() {
   return (
-    <Box sx={{ backgroundColor: "#B0B0B0" }}>
-      <Grid container direction="row">
+    <Box sx={{ }}>
+      <Grid container direction="row" sx={{ display: "row", alignItems: "center", justifyContent: "center" }}>
         {/* Left Column */}
-        <Grid item  xs={6} md={6} sx={{ display: "flex", alignItems: "center", justifyContent: "center", bgcolor: "#9a9ca0" }}>
+        <Grid item  xs={6} md={6} sx={{ display: "grid", alignItems: "center", justifyContent: "center", bgcolor: "#9a9ca0", height: "381.56px"}}>
           <Typography
             variant="h6"
             component="div"
             sx={{
+              fontFamily: "Anek Latin",
+              fontSize: "2.5rem",
               fontWeight: "bold",
               textAlign: "center",
               color: "white",
-              maxWidth: "auto",
+              maxWidth: "500px",
+              padding: "2rem",
             }}
           >
             One-Stop Shop for all your Direct-to-Film transfer needs!
