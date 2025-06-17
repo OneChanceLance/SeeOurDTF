@@ -84,6 +84,9 @@ export default function ImageConfig({
             InputLabelProps={{
               style: { top: "50%", transform: "translateY(-50%)" },
             }}
+            required
+            error={!img.name}
+            helperText={!img.name ? "Required" : ""}
           />
 
           <TextField
@@ -138,7 +141,9 @@ export default function ImageConfig({
             }}
             size="medium"
             InputProps={{ disableUnderline: true }}
-            
+            required
+            error={!img.quantity}
+            helperText={!img.quantity ? "Required" : ""}
           />
 
           <TextField
@@ -193,6 +198,9 @@ export default function ImageConfig({
             }}
             size="medium"
             InputProps={{ disableUnderline: true }}
+            required
+            error={!img.widthIn}
+            helperText={!img.widthIn ? "Required" : ""}
           />
           <TextField
             label="Height (in)"
@@ -246,6 +254,9 @@ export default function ImageConfig({
             }}
             size="medium"
             InputProps={{ disableUnderline: true }}
+            required
+            error={!img.heightIn}
+            helperText={!img.heightIn ? "Required" : ""}
           />
           <FormControlLabel
             control={

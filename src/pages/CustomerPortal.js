@@ -3,8 +3,13 @@ import ImageArranger from '.././components/dtf/ImageArranger';
 import ProceedToCheckout from '.././components/dtf/ptc';
 import UploadButton from '../components/dtf/UploadButton';
 import ArrangeButton from '../components/dtf/ArrangeButton';
+import ClockIcon from '@mui/icons-material/AccessTime';
 import { auth } from '../firebase';
 import { useNavigate } from 'react-router-dom';
+import { getStorage, ref, listAll, getDownloadURL } from "firebase/storage";
+import { onAuthStateChanged } from "firebase/auth";
+import RecentlyUploaded from '../components/dtf/RecentlyUploaded';
+import Button from '@mui/material/Button';
 
 function App() {
   const [images, setImages] = useState([]);
@@ -14,9 +19,27 @@ function App() {
   const [totalCost, setTotalCost] = useState(0);
   const [squareInches, setSquareInches] = useState(0);
   const [pictures, setPictures] = useState([]);
+  const [recentImages, setRecentImages] = useState([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showRecentDialog, setShowRecentDialog] = useState(false);
   const arrangerRef = useRef();
 
   const navigate = useNavigate();
+
+  const loadRecentImages = async (uid) => {
+    const storage = getStorage();
+    const userRef = ref(storage, `pictures/${uid}`);
+    try {
+      const result = await listAll(userRef);
+      const entries = await Promise.all(result.items.map(async (item) => {
+        const url = await getDownloadURL(item);
+        return { url, name: item.name };
+      }));
+      setRecentImages(entries);
+    } catch (error) {
+      console.error("Failed to load recent images:", error);
+    }
+  };
 
   useEffect(() => {
     const unsubscribe = auth.onAuthStateChanged(user => {
@@ -24,6 +47,8 @@ function App() {
         sessionStorage.setItem('redirectAfterLogin', window.location.pathname);
         const redirectTo = encodeURIComponent(window.location.pathname);
         navigate(`/login?redirect=${redirectTo}`);
+      } else {
+        loadRecentImages(user.uid);
       }
     });
     return () => unsubscribe();
@@ -36,13 +61,30 @@ function App() {
       justifyContent: 'center',}}>
       {images.length === 0 ? (
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '2rem', flex: 1 }}>
-          <div style={{ flex: 1, justifyContent: 'center', alignItems: 'center'  }}>
+          <div style={{ display: 'flex', flexDirection:'column', flex: 1, justifyContent: 'center', alignItems: 'center'  }}>
             <h1>FILE MANAGER</h1>
             <UploadButton
               onUpload={(newImages) => {
                 setImages(prev => [...prev, ...newImages]);
                 }}
               />
+                        <Button variant="contained" startIcon={<ClockIcon />} sx={{
+              mb:1,
+              backgroundColor: '#94C940',
+              color: 'white',
+              borderRadius: '8px',
+              px: 3,
+              py: 0,
+              fontWeight: '1000',
+              fontFamily: 'Anek Latin',
+              fontSize: '1.4rem',
+              textTransform: 'uppercase',
+              '&:hover': {
+                backgroundColor: '#94C940',
+              }
+            }} onClick={() => setShowRecentDialog(true)} style={{ marginTop: '1rem' }}>
+              Recent
+            </Button>
             {images.length > 0 && (
               <ArrangeButton onClick={() => arrangerRef.current?.arrange()} />
             )}
@@ -122,7 +164,11 @@ function App() {
           )}
         </div>
       )}
-      
+      <RecentlyUploaded
+        open={showRecentDialog}
+        onClose={() => setShowRecentDialog(false)}
+        onSelect={(imgData) => setImages(prev => [...prev, imgData])}
+      />
     </div>
   );
 }

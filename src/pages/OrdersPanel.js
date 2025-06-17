@@ -19,7 +19,7 @@ import {
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import SaveIcon from "@mui/icons-material/Save";
 import { styles } from "./muiStyles";
-import { doc, getDoc, updateDoc } from "firebase/firestore";
+import { doc, getDoc, updateDoc, deleteDoc } from "firebase/firestore";
 import { db } from "../firebase";
 
 function OrdersPanel({ orders, users, fetchOrders }) {
@@ -107,29 +107,29 @@ function OrdersPanel({ orders, users, fetchOrders }) {
 
   return (
     <>
-      <h2>Submitted Orders</h2>
-      <Button
-        variant="outlined"
-        color="warning"
-        onClick={fetchOrders}
-        sx={{ mb: 2 }}
-        startIcon={<span role="img" aria-label="refresh"></span>}
-      >
-        Refresh Orders
-      </Button>
-      <TextField
-        label="Search by customer name"
-        variant="outlined"
-        size="small"
-        fullWidth
-        sx={{ mb: 2 }}
-        value={searchTerm}
-        onChange={(e) => setSearchTerm(e.target.value)}
-      />
+      <Box sx={{ display: "flex", alignItems: "center", gap: 2, mb: 2 }}>
+        <TextField
+          label="Search by customer name"
+          variant="outlined"
+          size="small"
+          fullWidth
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+        />
+        <Button
+          variant="outlined"
+          color="warning"
+          onClick={fetchOrders}
+          startIcon={<span role="img" aria-label="refresh"></span>}
+          sx={{ whiteSpace: "nowrap" }}
+        >
+          Refresh Orders
+        </Button>
+      </Box>
       {orders.length === 0 ? (
         <p>No Orders</p>
       ) : (
-        <Box sx={{ maxHeight: "80vh", overflowY: "auto", pr: 1 }}>
+        <Box sx={{ maxHeight: "50vh", overflowY: "auto", pr: 1 }}>
           {orders
             .filter((order) => {
               const user = userDetails[order.customerId];
@@ -386,6 +386,25 @@ function OrdersPanel({ orders, users, fetchOrders }) {
                           }}
                         >
                           Send Email
+                        </Button>
+                        <Button
+                          variant="outlined"
+                          color="error"
+                          onClick={async () => {
+                            const confirmDelete = window.confirm(`Are you sure you want to delete order ${order.id}? This action cannot be undone.`);
+                            if (!confirmDelete) return;
+
+                            try {
+                              await deleteDoc(doc(db, "orders", order.id));
+                              console.log(`🗑️ Order ${order.id} deleted`);
+                              fetchOrders();
+                            } catch (error) {
+                              console.error(`❌ Failed to delete order ${order.id}:`, error);
+                              alert("Failed to delete the order.");
+                            }
+                          }}
+                        >
+                          Delete Order
                         </Button>
                       </Box>
                     </Box>

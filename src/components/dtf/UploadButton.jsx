@@ -22,7 +22,7 @@ export default function UploadButton({ onUpload }) {
       startIcon={<UploadArrowIcon />}
       sx={{
         mb:1,
-        backgroundColor: '#A7C667',
+        backgroundColor: '#94C940',
         color: 'white',
         borderRadius: '8px',
         px: 3,
@@ -32,7 +32,7 @@ export default function UploadButton({ onUpload }) {
         fontSize: '1.4rem',
         textTransform: 'uppercase',
         '&:hover': {
-          backgroundColor: '#A7C667',
+          backgroundColor: '#94C940',
         }
       }}
     >

@@ -37,8 +37,7 @@ function AdminPanel( ) {
 
   return (
     <>
-      <h2>Admin Settings</h2>
-      <p>Manage passwords, seller details, and other administrative settings.</p>
+  
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "20px", marginTop: "30px" }}>
         <div
           style={{

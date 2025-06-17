@@ -53,24 +53,28 @@ useEffect(() => {
   }
 
   return (
-    <Box p={3} height="100vh" boxSizing="border-box" display="flex" flexDirection="column">
+    <Box p={3} boxSizing="border-box" display="flex" flexDirection="column" sx={{fontFamily: "Anek Latin"}} >
       <Typography variant="h4" gutterBottom>
         Users Panel
       </Typography>
-      <Typography variant="subtitle1" gutterBottom>
-        View and manage individual users.
-      </Typography>
       <Box mb={2}>
         <TextField
-          label="Search by Last Name"
+          label="Search"
           variant="outlined"
           size="small"
           fullWidth
           value={searchTerm}
+          sx={{
+            borderRadius: 5,
+            backgroundColor: "#fff",
+            "& .MuiOutlinedInput-notchedOutline": {
+              border: "0px solid #000",
+            },
+          }}
           onChange={(e) => setSearchTerm(e.target.value)}
         />
       </Box>
-      <Box flex={1} overflow="auto">
+      <Box flex={1} overflow="auto" sx={{maxHeight: "50vh", overflowY: "auto",}}>
         {users.filter(user => {
           const fullName = `${(user.firstName || "").toLowerCase()} ${(user.lastName || "").toLowerCase()}`;
           return fullName.includes(searchTerm.toLowerCase());
