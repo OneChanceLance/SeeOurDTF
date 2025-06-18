@@ -102,9 +102,9 @@ export default function OrdersPage() {
     return (
       <ThemeProvider theme={theme}>
         <CssBaseline />
-        <Box sx={{ display: "flex", height: "auto", bgcolor: "rgb(255,255,255)" }}>
-          <Box sx={{ width: 240, bgcolor: "rgb(255,255,255)", color: "white", p: 2 }}>
-            <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
+        <Box sx={{ display: "flex", height: "auto", bgcolor: "rgb(255,255,255)", zIndex: 5 }}>
+          <Box sx={{ width: 240, bgcolor: "rgb(255,255,255)", color: "white", p: 2, zIndex: 5}}>
+            <Box sx={{ display: "flex", flexDirection: "column", gap: 1, bgcolor: "rgb(255,255,255)", zIndex: 5 }}>
               <Button
                 startIcon={<DashboardIcon />}
                 variant={selectedPage === "contained"}
@@ -122,7 +122,7 @@ export default function OrdersPage() {
                 }}
                 fullWidth
               >
-                Admin
+                Dashboard
               </Button>
               <Button
                 startIcon={<ReceiptLongIcon />}
@@ -144,7 +144,7 @@ export default function OrdersPage() {
                 }}
                 fullWidth
               >
-                Orders
+                DTF Orders
               </Button>
               <Button
                 startIcon={<ImageIcon />}
@@ -163,7 +163,7 @@ export default function OrdersPage() {
                 }}
                 fullWidth
               >
-                Images
+                Art Orders
               </Button>
               <Button
                 startIcon={<People />}
@@ -182,7 +182,7 @@ export default function OrdersPage() {
                 }}
                 fullWidth
               >
-                Users
+                Clients
               </Button>
               <Button
                 startIcon={<ReceiptLongIcon />}

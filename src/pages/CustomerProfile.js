@@ -9,13 +9,14 @@ import ProfileSettings from '../components/profile/profileSettings';
 import OrderHistory from '../components/profile/orderHistory';
 import ImageHistory from '../components/profile/imageHistory';
 import NavButton from '../components/profile/navButton';
-import { HistoryRounded, Image, Person, Receipt } from '@mui/icons-material';
+import { HistoryRounded, Image, Person, Receipt, ReceiptLong, ReceiptRounded } from '@mui/icons-material';
+import InvoiceHistory from '../components/profile/invoiceHistory';
 
 function CustomerProfile() {
   const [userData, setUserData] = useState(null);
   const [userOrders, setUserOrders] = useState([]);
   const [userPictures, setUserPictures] = useState([]);
-  const [invoiceFiles, setInvoiceFiles] = useState([]);
+  const [userInvoices, setInvoiceFiles] = useState([]);
   const [selectedPage, setSelectedPage] = useState("profile");
   const [loading, setLoading] = useState(true);
   const [selectedImage, setSelectedImage] = useState(null);
@@ -93,6 +94,8 @@ function CustomerProfile() {
     fetchInvoices();
   }, [userData]);
 
+
+
   if (loading) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}>
@@ -125,6 +128,8 @@ function CustomerProfile() {
           <NavButton startIcon={<Person />} label={"Profile"} pageKey={"profile"} selectedPage={selectedPage} setSelectedPage={setSelectedPage} />
           <NavButton startIcon={<HistoryRounded />} label={"Orders"} pageKey={"orders"} selectedPage={selectedPage} setSelectedPage={setSelectedPage} />
           <NavButton startIcon={<Image />} label={"Images"} pageKey={"images"} selectedPage={selectedPage} setSelectedPage={setSelectedPage} />
+          <NavButton startIcon={<ReceiptLong />} label={"Invoices"} pageKey={"invoices"} selectedPage={selectedPage} setSelectedPage={setSelectedPage} />
+          
         </Box>
       </Box>
       <Box sx={{ flexGrow: 1, p: 3 }}>
@@ -139,6 +144,10 @@ function CustomerProfile() {
         {selectedPage === "images" && (
           <ImageHistory userPictures={userPictures} selectedImage={selectedImage} setSelectedImage={setSelectedImage} />
         )}
+                {selectedPage === "invoices" && (
+          <InvoiceHistory userOrders={userOrders} />
+        )}
+
 
       </Box>
     </Box>

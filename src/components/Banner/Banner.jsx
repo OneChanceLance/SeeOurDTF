@@ -1,39 +1,74 @@
-import { Box, Grid, Typography } from "@mui/material";
+import { Box, Typography } from "@mui/material";
 import placeholder from "../images/transfers-placeholder.png"; // Adjust the path as necessary
 
 function Banner() {
   return (
-    <Box sx={{ }}>
-      <Grid container direction="row" sx={{ display: "row", alignItems: "center", justifyContent: "center" }}>
-        {/* Left Column */}
-        <Grid item  xs={6} md={6} sx={{ display: "grid", alignItems: "center", justifyContent: "center", bgcolor: "#9a9ca0", height: "381.56px"}}>
+    <Box sx={{ display: "flex", justifyContent: "center", py: 4,  }}>
+      <Box
+        sx={{
+          display: "flex",
+          flexDirection: "row",
+          width: "80%",
+          maxWidth: "1200px",
+          height: "400px",
+          border: "4px solid rgb(73, 84, 93)",
+          borderRadius: "12px",
+          boxShadow: "0 4px 12px rgba(0, 0, 0, 0.84)",
+          overflow: "hidden",
+          
+        }}
+      >
+        {/* Left Text Column */}
+        <Box
+          sx={{
+            flex: 0.8,
+            minWidth: 0,
+            backgroundColor: "#5A6872",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "2rem"
+          }}
+        >
           <Typography
-            variant="h6"
-            component="div"
+            variant="h4"
             sx={{
               fontFamily: "Anek Latin",
-              fontSize: "2.5rem",
               fontWeight: "bold",
-              textAlign: "center",
               color: "white",
-              maxWidth: "500px",
-              padding: "2rem",
+              textAlign: "center",
+              fontSize: "2.2rem",
+              maxWidth: "100%"
             }}
           >
             One-Stop Shop for all your Direct-to-Film transfer needs!
           </Typography>
-        </Grid>
+        </Box>
 
-        {/* Right Column */}
-        <Grid item xs={6} md={6} sx={{ position: "relative", textAlign: "center", bgcolor: "#fff" }}>
+        {/* Right Image Column */}
+        <Box
+          sx={{
+            flex: 1.2,
+            minWidth: 0,
+            backgroundColor: "#fff",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "0rem"
+          }}
+        >
           <Box
             component="img"
             src={placeholder}
             alt="DTF Product Example"
-            sx={{ width: "35rem", height: "auto" }}
+            sx={{
+              width: "100%",
+              height: "100%",
+              objectFit: "cover"
+            }}
           />
-        </Grid>
-      </Grid>
+        </Box>
+      </Box>
     </Box>
   );
 }

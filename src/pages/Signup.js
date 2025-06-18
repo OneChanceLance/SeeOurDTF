@@ -15,6 +15,7 @@ function Signup() {
     lastName: '',
     phone: '',
   });
+  const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
   const handleChange = (e) => {
@@ -23,6 +24,7 @@ function Signup() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setLoading(true);
     try {
       const response = await axios.post('https://createaccount-7tdimhpb4a-uc.a.run.app', {
         email: form.email,
@@ -37,12 +39,15 @@ function Signup() {
         const userCredential = await signInWithEmailAndPassword(auth, form.email, form.password);
         const token = await userCredential.user.getIdToken();
         localStorage.setItem('token', token);
+        setLoading(false);
         navigate('/');
       } else {
         console.error('Account creation failed:', response.data.message);
+        setLoading(false);
       }
     } catch (err) {
       console.error('Error submitting signup form:', err.message);
+      setLoading(false);
     }
   };
 
@@ -233,6 +238,7 @@ function Signup() {
               <Button
                 type="submit"
                 variant="outlined"
+                disabled={loading}
                 sx={{
                   borderColor: 'rgb(167, 198, 103)',
                   borderWidth: '2.5px',
@@ -252,7 +258,28 @@ function Signup() {
                   },
                 }}
               >
-                Sign Up
+                {loading ? (
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <span>Creating</span>
+                    <Box
+                      component="span"
+                      sx={{
+                        width: 16,
+                        height: 16,
+                        border: '2px solid rgb(167, 198, 103)',
+                        borderTop: '2px solid transparent',
+                        borderRadius: '50%',
+                        animation: 'spin 1s linear infinite',
+                        '@keyframes spin': {
+                          '0%': { transform: 'rotate(0deg)' },
+                          '100%': { transform: 'rotate(360deg)' },
+                        },
+                      }}
+                    />
+                  </Box>
+                ) : (
+                  'Sign Up'
+                )}
               </Button>
             </Box>
           </Box>
