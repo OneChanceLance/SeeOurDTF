@@ -61,7 +61,9 @@ async function findFreshbooksClientIdForUser(userId, freshbooksToken, freshbooks
     const clients = data.response?.result?.clients || [];
     console.log(`🔍 Found ${clients.length} clients on page ${page}.`);
 
-    const match = clients.find(client => client.email === email);
+    const match = clients.find(
+      client => client.email?.trim().toLowerCase() === email.trim().toLowerCase()
+    );
     if (match) {
       console.log(`✅ Matched FreshBooks client: ${match.id} (${match.email})`);
       return {
@@ -75,12 +77,11 @@ async function findFreshbooksClientIdForUser(userId, freshbooksToken, freshbooks
       };
     }
 
-    const pagination = data.response.result.pagination;
-    if (pagination && pagination.page < pagination.total) {
-      page++;
-    } else {
-      break;
+    if (clients.length < perPage) {
+      break; // last page reached
     }
+
+    page++;
   }
 
   console.warn(`⚠️ No FreshBooks client found matching email: ${email}`);

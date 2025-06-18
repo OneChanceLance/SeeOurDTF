@@ -23,6 +23,10 @@ export default function OrderHistory({ userOrders }) {
 
   const [imageDimensions, setImageDimensions] = useState({});
 
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [sortOption, setSortOption] = useState('desc'); // 'desc' or 'asc'
+
   const loadImageDimensions = (src, index) => {
     const image = new Image();
     image.onload = () => {
@@ -65,90 +69,133 @@ export default function OrderHistory({ userOrders }) {
       }}
     >
       {/* Order List Panel */}
-      <Box
-        sx={{
 
+      <Box
+      
+        sx={{
           width: '100%',
           maxWidth: 800,
           transform: selectedOrder ? 'translateX(-100%)' : 'translateX(0)',
           transition: 'transform 0.4s ease',
           px: 2,
-          pt: 4
+          pt: 4,
+          overflowY: 'auto',
+          maxHeight: 'calc(80vh - 100px)'
         }}
       >
-        {userOrders.map(order => (
-          <Paper
-            key={order.id}
-            elevation={4}
-            sx={{
-              p: 2,
-              borderRadius: 2,
-              background: '#ffffff',
-              border: '1px solid #e0e0e0',
-              boxShadow: '0 2px 6px rgba(0,0,0,0.06)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 1.5,
-              mb: 2,
-              cursor: 'pointer'
-            }}
-            onClick={() => handleOpenDetails(order)}
-          >
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                <ReceiptIcon sx={{ mr: 1, color: '#5A6872' }} />
-                <Typography fontWeight="600" color="#333">
-                  Order ID: {order.id.slice(0, 6)}
-                </Typography>
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mb: 2, px: 2 }}>
+        <input
+          type="text"
+          placeholder="Search by Order ID"
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #ccc', fontFamily: 'Anek Latin' }}
+        />
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #ccc', fontFamily: 'Anek Latin' }}
+        >
+          <option value="">All Statuses</option>
+          <option value="Pending">Pending</option>
+          <option value="In Progress">In Progress</option>
+          <option value="Downloaded">Downloaded</option>
+          <option value="Completed">Completed</option>
+          <option value="Cancelled">Cancelled</option>
+        </select>
+        <select
+          value={sortOption}
+          onChange={(e) => setSortOption(e.target.value)}
+          style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #ccc', fontFamily: 'Anek Latin' }}
+        >
+          <option value="desc">Newest First</option>
+          <option value="asc">Oldest First</option>
+        </select>
+      </Box>
+        {[...userOrders]
+          .filter(order => 
+            order.id.toLowerCase().includes(searchTerm.toLowerCase()) &&
+            (statusFilter ? order.status === statusFilter : true)
+          )
+          .sort((a, b) => {
+            const aDate = a.createdAt?.toDate?.() ?? new Date(0);
+            const bDate = b.createdAt?.toDate?.() ?? new Date(0);
+            return sortOption === 'desc' ? bDate - aDate : aDate - bDate;
+          })
+          .map(order => (
+            <Paper
+              key={order.id}
+              elevation={4}
+              sx={{
+                p: 2,
+                borderRadius: 2,
+                background: '#ffffff',
+                border: '1px solid #e0e0e0',
+                boxShadow: '0 2px 6px rgba(0,0,0,0.06)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 1.5,
+                mb: 2,
+                cursor: 'pointer'
+              }}
+              onClick={() => handleOpenDetails(order)}
+            >
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                  <ReceiptIcon sx={{ mr: 1, color: '#5A6872' }} />
+                  <Typography fontWeight="500" color="#333">
+                    Order ID: {order.id.slice(0, 8)}
+                  </Typography>
+                </Box>
+                <Chip
+                  label={order.status}
+                  color={
+                    order.status === 'Completed'
+                      ? 'success'
+                      : order.status === 'In Progress'
+                      ? 'info'
+                      : order.status === 'Downloaded'
+                      ? 'warning'
+                      : 'error'
+                  }
+                  sx={{ fontWeight: 600, fontSize: '0.75rem' }}
+                />
               </Box>
-              <Chip
-                label={order.status}
-                color={
-                  order.status === 'Completed'
-                    ? 'success'
-                    : order.status === 'In Progress'
-                    ? 'info'
-                    : order.status === 'Downloaded'
-                    ? 'warning'
-                    : 'error'
-                }
-                sx={{ fontWeight: 600, fontSize: '0.75rem' }}
-              />
-            </Box>
 
-            <Divider />
+              <Divider />
 
-            <Grid container spacing={1}>
-              <Grid item xs={12} sm={6}>
-                <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                  <CalendarTodayIcon fontSize="small" sx={{ mr: 1, color: '#5A6872' }} />
-                  <Typography variant="body2" color="text.secondary">
-                    {order.createdAt?.toDate?.().toLocaleString([], {
-                      dateStyle: 'medium',
-                      timeStyle: 'short'
-                    }) || 'Unknown date'}
-                  </Typography>
-                </Box>
+              <Grid container spacing={1} flex={"space-between"} justifyContent="space-between">
+                <Grid item xs={12} sm={6}>
+                  <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                    <CalendarTodayIcon fontSize="small" sx={{ mr: 1, color: '#5A6872' }} />
+                    <Typography variant="body2" color="text.secondary">
+                      {order.createdAt?.toDate?.().toLocaleString([], {
+                        dateStyle: 'medium',
+                        timeStyle: 'short'
+                      }) || 'Unknown date'}
+                    </Typography>
+                  </Box>
+                </Grid>
+                
+                <Grid item xs={12}>
+                  <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                    <InventoryIcon fontSize="small" sx={{ mr: 1, color: '#5A6872' }} />
+                    <Typography variant="body2">
+                     Items: {order.images?.length || "N/A"}
+                    </Typography>
+                  </Box>
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                    <LocalAtmIcon fontSize="small" sx={{ mr: 1, color: '#5A6872' }} />
+                    <Typography variant="body2">
+                      Total: <strong>${order.total || '0.00'}</strong>
+                    </Typography>
+                  </Box>
+                </Grid>
               </Grid>
-              <Grid item xs={12} sm={6}>
-                <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                  <LocalAtmIcon fontSize="small" sx={{ mr: 1, color: '#5A6872' }} />
-                  <Typography variant="body2">
-                    Total: <strong>${order.total || '0.00'}</strong>
-                  </Typography>
-                </Box>
-              </Grid>
-              <Grid item xs={12}>
-                <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                  <InventoryIcon fontSize="small" sx={{ mr: 1, color: '#5A6872' }} />
-                  <Typography variant="body2">
-                   Items: {order.images?.length || "N/A"}
-                  </Typography>
-                </Box>
-              </Grid>
-            </Grid>
-          </Paper>
-        ))}
+            </Paper>
+          ))}
       </Box>
 
       {/* Detail Panel */}

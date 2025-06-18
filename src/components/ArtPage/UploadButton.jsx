@@ -14,14 +14,20 @@ const UploadArrowIcon = () => (
   </svg>
 );
 
-export default function UploadButton({ onUpload }) {
+export default function UploadButton({ onClick }) {
+  const handleFileChange = (e) => {
+    if (onClick) {
+      onClick(e);
+    }
+  };
+
   return (
     <Button
       component="label"
       variant="contained"
       startIcon={<UploadArrowIcon />}
       sx={{
-        mb:1,
+        mb: 1,
         backgroundColor: '#94C940',
         color: 'white',
         borderRadius: '8px',
@@ -35,6 +41,14 @@ export default function UploadButton({ onUpload }) {
           backgroundColor: '#94C940',
         }
       }}
-    >Upload</Button>
-    )
+    >
+      Upload
+      <input
+        type="file"
+        hidden
+        multiple
+        onChange={handleFileChange}
+      />
+    </Button>
+  );
 }

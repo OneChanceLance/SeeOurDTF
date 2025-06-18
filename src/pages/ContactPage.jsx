@@ -110,11 +110,13 @@ return (
                     <rect x="3" y="5" width="18" height="14" rx="2" />
                     <polyline points="3 7 12 13 21 7" />
                 </svg>
-                cs@seeourdesigns.com
+                <a href="mailto:cs@seeourdesigns.com" style={{ color: "#FEFFFF", textDecoration: "none" }}>
+                  cs@seeourdesigns.com
+                </a>
             </div>
         </div>
         <div>
-            <form
+            {/* <form
                 action="mailto:cs@seeourdesigns.com"
                 method="POST"
                 style={{
@@ -205,8 +207,8 @@ return (
                     }}
                 >
                     Send Message
-                </button>
-            </form>
+                </button> 
+            </form>*/}
         </div>
     </div>
 );

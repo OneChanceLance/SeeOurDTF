@@ -4,14 +4,14 @@ import "./ImageArranger.css";
 import { Box, Button } from "@mui/material";
 
 const SHEET_WIDTH_IN = 22;
-const SHEET_HEIGHT_IN = 48;
+const SHEET_HEIGHT_IN = 72;
 const DPI = 72;
 
 const PAGE_WIDTH = SHEET_WIDTH_IN * DPI;
 const PAGE_HEIGHT = SHEET_HEIGHT_IN * DPI;
 
-const MARGIN = 10;
-const GAP = 50;
+const MARGIN = 1;
+const GAP = 25;
 const SCALE_FACTOR = 1; // Define a single variable for scaling (adjust for preview size)
 
 const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, images, setImages }, ref) {

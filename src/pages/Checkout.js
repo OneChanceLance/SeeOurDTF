@@ -8,7 +8,7 @@ import { Elements, CardElement, useStripe, useElements } from '@stripe/react-str
 import { loadStripe } from '@stripe/stripe-js';
 import { getStorage, ref, uploadString, getDownloadURL } from 'firebase/storage';
 
-const stripePromise = loadStripe('pk_test_51RGiuiFSWqJbMsUfWk0sH5vcbaAvdQcyLzrljEOAGjGTgBDTfaWWSpvmvwHxlUPS25q97FZACnWGxKmKIlpm0RC000ERh0D3N3'); // Replace with your Stripe public key
+const stripePromise = loadStripe('pk_live_j9daT948do0goMp6OKCXMKtV'); // Replace with your Stripe public key
 
 const Checkout = () => {
   const { state } = useLocation(); // Grab the data sent through navigate
@@ -85,16 +85,21 @@ const Checkout = () => {
 
     for (let i = 0; i < pictures.length; i++) {
       const picture = pictures[i];
-      if (!picture.file) continue; // already uploaded
       const imageData = picture.file;
-      if (imageData.startsWith("https://") && imageData.includes("firebasestorage.googleapis.com")) {
-        continue; // Already a Firebase Storage URL
+      if (
+        imageData &&
+        imageData.startsWith("https://") &&
+        imageData.includes("firebasestorage.googleapis.com")
+      ) {
+        continue; // Already uploaded
       }
+      if (!imageData) continue;
       const pictureName = picture.name || `${Date.now()}_${i}.png`;
       const filePath = `pictures/${userId}/${pictureName}`;
       const storageRef = ref(storage, filePath);
-      await uploadString(storageRef, imageData, 'data_url');
-      delete picture.file;
+      await uploadString(storageRef, imageData, "data_url");
+      const downloadURL = await getDownloadURL(storageRef);
+      picture.file = downloadURL;
     }
 
     console.log("✅ net30Approved:", net30Approved);
@@ -144,6 +149,11 @@ const Checkout = () => {
       const localSubtotal = parseFloat((calculatedTotal * (1 - discountPercent)).toFixed(2));
       const stripeFee = chargeStripeFee ? parseFloat((localSubtotal * 0.03).toFixed(2)) : 0;
       const localTotal = parseFloat((localSubtotal + stripeFee).toFixed(2));
+      console.log("💰 Calculated totals:", {
+        subtotal: localSubtotal,
+        stripeFee,
+        total: localTotal
+      });
 
       const token = await auth.currentUser.getIdToken();
       const intentRes = await fetch('https://createpaymentintent-7tdimhpb4a-uc.a.run.app', {
@@ -322,9 +332,7 @@ const Checkout = () => {
                 Includes 3% Stripe processing fee
               </Typography>
             )}
-            <Typography color={net30Approved ? "green" : "red"} sx={{ mt: 2 }}>
-              Net 30 Status: {net30Approved ? "✅ Approved" : "❌ Not Approved"}
-            </Typography>
+          
 
             <Button
               variant="outlined"
@@ -357,45 +365,66 @@ const Checkout = () => {
           </Paper>
         </Box>
 
+        {!net30Approved && (
+          <Box sx={{ flex: 1, minWidth: 300 }}>
+            <Paper elevation={3} sx={{ p: 3 }}>
+              <Typography variant="h5" gutterBottom>Payment Details</Typography>
+              <form onSubmit={handleSubmit}>
+                <Box sx={{
+                  border: '2px solid #1976d2',
+                  borderRadius: 2,
+                  padding: 2,
+                  mt: 2,
+                  backgroundColor: '#f9f9f9'
+                }}>
+                  <CardElement
+                    options={{
+                      style: {
+                        base: {
+                          fontSize: '16px',
+                          color: '#424770',
+                          '::placeholder': { color: '#aab7c4' },
+                        },
+                        invalid: { color: '#9e2146' },
+                      },
+                      hidePostalCode: true,
+                    }}
+                  />
+                </Box>
+                <Button
+                  variant="contained"
+                  color="secondary"
+                  type="submit"
+                  disabled={loading || !stripe || !elements}
+                  fullWidth
+                  sx={{ mt: 2 }}
+                >
+                  {loading ? <CircularProgress size={24} color="inherit" /> : 'Submit Payment'}
+                </Button>
+              </form>
+            </Paper>
+          </Box>
+        )}
+      </Box>
+      {net30Approved && (
         <Box sx={{ flex: 1, minWidth: 300 }}>
           <Paper elevation={3} sx={{ p: 3 }}>
-            <Typography variant="h5" gutterBottom>Payment Details</Typography>
+            <Typography variant="h5" gutterBottom>Submit Order with Net30</Typography>
             <form onSubmit={handleSubmit}>
-              <Box sx={{
-                border: '2px solid #1976d2',
-                borderRadius: 2,
-                padding: 2,
-                mt: 2,
-                backgroundColor: '#f9f9f9'
-              }}>
-                <CardElement
-                  options={{
-                    style: {
-                      base: {
-                        fontSize: '16px',
-                        color: '#424770',
-                        '::placeholder': { color: '#aab7c4' },
-                      },
-                      invalid: { color: '#9e2146' },
-                    },
-                    hidePostalCode: true,
-                  }}
-                />
-              </Box>
               <Button
                 variant="contained"
-                color="secondary"
+                color="primary"
                 type="submit"
-                disabled={loading || !stripe || !elements}
+                disabled={loading}
                 fullWidth
                 sx={{ mt: 2 }}
               >
-                {loading ? <CircularProgress size={24} color="inherit" /> : 'Submit Payment'}
+                {loading ? <CircularProgress size={24} color="inherit" /> : 'Submit Order'}
               </Button>
             </form>
           </Paper>
         </Box>
-      </Box>
+      )}
     </>
   );
 };

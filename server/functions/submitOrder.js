@@ -129,17 +129,33 @@ exports.submitOrder = onRequest(
 
         console.log("📝 Creating Firestore pre-order:", preOrder);
 
-        const docRef = await db.collection("orders").add(preOrder);
+        let orderId;
+        const usedIdsSnapshot = await db.collection("orders").get();
+        const usedIds = new Set(usedIdsSnapshot.docs.map(doc => parseInt(doc.id)).filter(n => !isNaN(n)));
+
+        const maxTries = 100;
+        for (let i = 0; i < maxTries; i++) {
+          const candidate = Math.floor(Math.random() * 1024);
+          if (!usedIds.has(candidate)) {
+            orderId = candidate.toString();
+            break;
+          }
+        }
+        if (!orderId) {
+          return res.status(500).json({ message: "No available order IDs after multiple attempts" });
+        }
+        const docRef = db.collection("orders").doc(orderId);
+        await docRef.set(preOrder);
 
         // Save order timestamp to user document
         await db.collection("users").doc(userId).update({
           lastOrderAt: admin.firestore.FieldValue.serverTimestamp()
         });
 
-        console.log("📄 Firestore doc created. ID:", docRef.id);
-        res.status(201).json({ message: "Transaction Successful, order processing in background.", orderId: docRef.id });
+        console.log("📄 Firestore doc created. ID:", orderId);
+        res.status(201).json({ message: "Transaction Successful, order processing in background.", orderId });
 
-        await db.collection("orders").doc(docRef.id).update({ images });
+        await db.collection("orders").doc(orderId).update({ images });
 
         // console.log("🖼️ Uploaded images result:", uploadedImages);
 
@@ -165,7 +181,7 @@ exports.submitOrder = onRequest(
               freshbooksToken = refreshedData.access_token;
             } catch (refreshError) {
               console.error("❌ Failed to refresh FreshBooks token:", refreshError.stack || refreshError);
-              await db.collection("orders").doc(docRef.id).delete();
+              await db.collection("orders").doc(orderId).delete();
               return;
             }
           } else {
@@ -173,7 +189,7 @@ exports.submitOrder = onRequest(
           }
         } catch (err) {
           console.error("❌ Failed to load FreshBooks token from Firestore:", err.stack || err);
-          await db.collection("orders").doc(docRef.id).delete();
+          await db.collection("orders").doc(orderId).delete();
           return;
         }
 
@@ -198,7 +214,7 @@ exports.submitOrder = onRequest(
             console.log("✅ FreshBooks invoice created successfully");
           } catch (err) {
             console.error("❌ Failed to create FreshBooks invoice:", err.stack || err);
-            await db.collection("orders").doc(docRef.id).delete();
+            await db.collection("orders").doc(orderId).delete();
             // Cannot respond here, response already sent
             return;
           }
@@ -229,7 +245,7 @@ exports.submitOrder = onRequest(
             });
             await db
               .collection("orders")
-              .doc(docRef.id)
+              .doc(orderId)
               .update({ invoice: invoiceUrl });
             console.log("📎 Invoice URL attached to Firestore order");
             try {
@@ -245,13 +261,6 @@ exports.submitOrder = onRequest(
                             <h2 style="color: #333;">🎉 Thank you for your order!</h2>
                             <p style="color: #555;">We're excited to get started on your custom design. Your order has been successfully received and is now being processed.</p>
 
-                            <div style="margin: 30px 0; border-top: 1px solid #eee; padding-top: 20px;">
-                              <p style="margin: 0; font-size: 16px;">You can view your invoice by clicking the button below:</p>
-                              <div style="text-align: center; margin-top: 20px;">
-                                <a href="${invoiceUrl}" target="_blank" style="display: inline-block; padding: 12px 24px; background-color: #0077cc; color: white; text-decoration: none; border-radius: 6px; font-weight: bold;">View Invoice</a>
-                              </div>
-                            </div>
-
                             <p style="color: #777;">If you have any questions or special requests, feel free to reply to this email or contact us at <a href="mailto:cs@seeourdesigns.com">cs@seeourdesigns.com</a>.</p>
                           </div>
                           <div style="background-color: #f0f0f0; text-align: center; padding: 15px; font-size: 12px; color: #999;">
@@ -259,7 +268,7 @@ exports.submitOrder = onRequest(
                           </div>
                         </div>
                       </div>
-                    `.replace("{{invoiceUrl}}", invoiceUrl);
+                    `;
                     await sendOrderConfirmationEmail({
                       to: clientEmail,
                       subject: `Your Order with See Our Designs is Confirmed!`,
@@ -298,7 +307,7 @@ exports.submitOrder = onRequest(
                     rate,
                     returnPdfUrl: true
                   });
-                  await db.collection("orders").doc(docRef.id).update({ invoice: invoiceUrl });
+                  await db.collection("orders").doc(orderId).update({ invoice: invoiceUrl });
                   console.log("📎 Invoice URL attached after retry");
                   // Send confirmation email to client
                   
@@ -307,10 +316,10 @@ exports.submitOrder = onRequest(
                 }
               } catch (refreshErr) {
                 console.error("❌ Token refresh and retry failed:", refreshErr.stack || refreshErr);
-                await db.collection("orders").doc(docRef.id).delete();
+                await db.collection("orders").doc(orderId).delete();
               }
             } else {
-              await db.collection("orders").doc(docRef.id).delete();
+              await db.collection("orders").doc(orderId).delete();
             }
           }
         }
