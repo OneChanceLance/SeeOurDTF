@@ -19,7 +19,7 @@ export default function ProfileSettings({ userData, handleLogout }) {
       sx={{
         display: "flex",
         justifyContent: "center",
-        
+        maxWidth: '800px',
         px: 2,
       }}
     >

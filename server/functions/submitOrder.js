@@ -117,6 +117,17 @@ exports.submitOrder = onRequest(
     if (!customerId || !Array.isArray(images)) {
       return res.status(400).json({ message: "Missing required fields" });
     }
+const generateUniqueId = async () => {
+  let exists = true;
+  let id = "";
+  const snapshot = await db.collection("orders").listDocuments();
+  const usedIds = new Set(snapshot.map((doc) => doc.id));
+  while (exists) {
+    id = Math.floor(10000000 + Math.random() * 90000000).toString();
+    exists = usedIds.has(id);
+  }
+  return id;
+};
 
     setImmediate(async () => {
       try {
@@ -129,21 +140,7 @@ exports.submitOrder = onRequest(
 
         console.log("📝 Creating Firestore pre-order:", preOrder);
 
-        let orderId;
-        const usedIdsSnapshot = await db.collection("orders").get();
-        const usedIds = new Set(usedIdsSnapshot.docs.map(doc => parseInt(doc.id)).filter(n => !isNaN(n)));
-
-        const maxTries = 100;
-        for (let i = 0; i < maxTries; i++) {
-          const candidate = Math.floor(Math.random() * 1024);
-          if (!usedIds.has(candidate)) {
-            orderId = candidate.toString();
-            break;
-          }
-        }
-        if (!orderId) {
-          return res.status(500).json({ message: "No available order IDs after multiple attempts" });
-        }
+        const orderId = await generateUniqueId();
         const docRef = db.collection("orders").doc(orderId);
         await docRef.set(preOrder);
 

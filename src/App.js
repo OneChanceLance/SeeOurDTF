@@ -37,7 +37,7 @@ function App() {
             <Route path="/completed/:orderid" element={<OrderSuccess />} />
             <Route path="/contact" element={<ContactPage />} />
             <Route path="/art-services" element={<ArtServicesTemp />} />
-                        <Route path="/art" element={<ArtServices />} />
+            <Route path="/art" element={<ArtServices />} />
           </Routes>
         </main>
         <Footer class="footer"/>

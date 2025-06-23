@@ -33,11 +33,10 @@ const UserCard = ({ user: initialUser }) => {
     <Box
       key={user.id}
       mb={1.5}
-      borderRadius={3}
       boxShadow={3}
-   sx={{backgroundColor: "rgb(30, 48, 99)"}}
+   
     >
-      <Accordion>
+      <Accordion sx={{backgroundColor: "rgb(230, 230, 230)"}}>
         <AccordionSummary expandIcon={<MuiIcons.ExpandMore />} >
           <div>
             <Typography fontWeight="normal" fontSize="1.25rem">

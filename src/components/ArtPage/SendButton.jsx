@@ -31,7 +31,7 @@ export default function SendButton({ onClick }) {
       }}
         onClick={click}
     >
-      Send
+      Get A Quote
     </Button>
   );
 }

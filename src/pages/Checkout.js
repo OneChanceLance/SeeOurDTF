@@ -1,14 +1,13 @@
 import { doc, getDoc, Timestamp } from 'firebase/firestore';
 import { db } from '../firebase';
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { auth } from '../firebase';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Box, Typography, Paper, Divider, Button, CircularProgress } from '@mui/material';
-import { Elements, CardElement, useStripe, useElements } from '@stripe/react-stripe-js';
-import { loadStripe } from '@stripe/stripe-js';
+import { Box, Typography, Paper, Divider, Button, CircularProgress, TextField } from '@mui/material';
+import { Elements, useStripe, useElements, PaymentRequestButtonElement } from '@stripe/react-stripe-js';
+import { stripePromise } from '../stripe';
 import { getStorage, ref, uploadString, getDownloadURL } from 'firebase/storage';
 
-const stripePromise = loadStripe('pk_live_j9daT948do0goMp6OKCXMKtV'); // Replace with your Stripe public key
 
 const Checkout = () => {
   const { state } = useLocation(); // Grab the data sent through navigate
@@ -28,9 +27,15 @@ const Checkout = () => {
   const stripe = useStripe();
   const elements = useElements();
   const [loading, setLoading] = useState(false);
+  const [name, setName] = useState('');
   const [showPreviews, setShowPreviews] = useState(false);
   const [discountPercent, setDiscountPercent] = useState(0);
   const [showSuccessOverlay, setShowSuccessOverlay] = useState(false);
+  const [paymentRequest, setPaymentRequest] = useState(null);
+  const [paymentRequestSupported, setPaymentRequestSupported] = useState(false);
+
+  // Ref to track if Stripe elements have been mounted
+  const stripeElementsMounted = useRef(false);
 
   // Fetch user discount on mount, but wait for auth.currentUser to be defined
   React.useEffect(() => {
@@ -54,7 +59,51 @@ const Checkout = () => {
     };
 
     waitForAuth();
-  }, []);
+
+    // Setup PaymentRequest for Apple Pay / Google Pay
+    const setupPaymentRequest = async () => {
+      if (!stripe) return;
+
+      const total = totalSquareInches * costPerInch * (1 - discountPercent);
+      const totalWithFee = chargeStripeFee ? total * 1.03 : total;
+
+      const pr = stripe.paymentRequest({
+        country: 'US',
+        currency: 'usd',
+        total: {
+          label: 'SODTF Order',
+          amount: Math.round(totalWithFee * 100),
+        },
+        requestPayerName: true,
+        requestPayerEmail: true,
+      });
+
+      const result = await pr.canMakePayment();
+      if (result) {
+        setPaymentRequest(pr);
+        setPaymentRequestSupported(true);
+      }
+    };
+
+    setupPaymentRequest();
+
+    // Mount individual Stripe card elements (after PaymentRequest setup)
+    const mountCardElements = () => {
+      if (!stripe || !elements || stripeElementsMounted.current) return;
+      stripeElementsMounted.current = true;
+
+      const cardNumber = elements.create('cardNumber');
+      const cardExpiry = elements.create('cardExpiry');
+      const cardCvc = elements.create('cardCvc');
+      const postalCode = elements.create('postalCode');
+
+      cardNumber.mount('#card-number');
+      cardExpiry.mount('#card-expiry');
+      cardCvc.mount('#card-cvc');
+      postalCode.mount('#card-zip');
+    };
+    mountCardElements();
+  }, [stripe, elements]);
 
 
   const handleSubmit = async (event) => {
@@ -162,7 +211,11 @@ const Checkout = () => {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`
         },
-        body: JSON.stringify({ amount: Math.round(localTotal * 100) })
+        body: JSON.stringify({
+          amount: Math.round(localTotal * 100),
+          name,
+          email: auth.currentUser?.email || '',
+        })
       });
       if (!intentRes.ok) throw new Error('Failed to create payment intent');
       const { clientSecret, id: paymentIntentId } = await intentRes.json();
@@ -170,9 +223,9 @@ const Checkout = () => {
       // Confirm the payment using Stripe.js
       const result = await stripe.confirmCardPayment(clientSecret, {
         payment_method: {
-          card: elements.getElement(CardElement),
+          card: elements.getElement('cardNumber'),
           billing_details: {
-            name: auth.currentUser?.displayName || 'Unknown User'
+            name,
           }
         }
       });
@@ -369,7 +422,33 @@ const Checkout = () => {
           <Box sx={{ flex: 1, minWidth: 300 }}>
             <Paper elevation={3} sx={{ p: 3 }}>
               <Typography variant="h5" gutterBottom>Payment Details</Typography>
+              {/* PaymentRequestButton for Apple Pay / Google Pay */}
+              {paymentRequestSupported && (
+                <Box sx={{ mt: 2 }}>
+                  <PaymentRequestButtonElement
+                    options={{
+                      paymentRequest,
+                      style: {
+                        paymentRequestButton: {
+                          type: 'default',
+                          theme: 'dark',
+                          height: '40px',
+                        },
+                      },
+                    }}
+                  />
+                </Box>
+              )}
               <form onSubmit={handleSubmit}>
+                <TextField
+                  required
+                  fullWidth
+                  label="Name on Card"
+                  variant="outlined"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  sx={{ mb: 2 }}
+                />
                 <Box sx={{
                   border: '2px solid #1976d2',
                   borderRadius: 2,
@@ -377,19 +456,14 @@ const Checkout = () => {
                   mt: 2,
                   backgroundColor: '#f9f9f9'
                 }}>
-                  <CardElement
-                    options={{
-                      style: {
-                        base: {
-                          fontSize: '16px',
-                          color: '#424770',
-                          '::placeholder': { color: '#aab7c4' },
-                        },
-                        invalid: { color: '#9e2146' },
-                      },
-                      hidePostalCode: true,
-                    }}
-                  />
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <Box id="card-number" sx={{ border: '1px solid #ccc', borderRadius: 1, p: 1 }} />
+                    <Box sx={{ display: 'flex', gap: 1 }}>
+                      <Box id="card-expiry" sx={{ flex: 1, border: '1px solid #ccc', borderRadius: 1, p: 1 }} />
+                      <Box id="card-cvc" sx={{ flex: 1, border: '1px solid #ccc', borderRadius: 1, p: 1 }} />
+                    </Box>
+                    <Box id="card-zip" sx={{ border: '1px solid #ccc', borderRadius: 1, p: 1 }} />
+                  </Box>
                 </Box>
                 <Button
                   variant="contained"

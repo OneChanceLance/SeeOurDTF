@@ -66,7 +66,7 @@ useEffect(() => {
           value={searchTerm}
           sx={{
             borderRadius: 5,
-            backgroundColor: "#fff",
+            backgroundColor: "rgb(216, 216, 216)",
             "& .MuiOutlinedInput-notchedOutline": {
               border: "0px solid #000",
             },
@@ -77,7 +77,9 @@ useEffect(() => {
       <Box flex={1} overflow="auto" sx={{maxHeight: "50vh", overflowY: "auto",}}>
         {users.filter(user => {
           const fullName = `${(user.firstName || "").toLowerCase()} ${(user.lastName || "").toLowerCase()}`;
-          return fullName.includes(searchTerm.toLowerCase());
+          const organization = (user.freshbooksClientId?.organization || "").toLowerCase();
+          const term = searchTerm.toLowerCase();
+          return fullName.includes(term) || organization.includes(term);
         }).map(user => (
           <UserCard user={user} key={user.id} />
         ))}

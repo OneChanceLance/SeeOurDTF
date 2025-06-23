@@ -4,7 +4,7 @@ import { Paid, Receipt } from "@mui/icons-material";
 
 export default function InvoiceHistory({ userOrders }) {
   return (
-    <Box sx={{ padding: 2 }}>
+    <Box sx={{ maxWidth: "800px", padding: 2 }}>
       <Typography variant="h6" gutterBottom>
         Invoice History
       </Typography>
@@ -64,29 +64,31 @@ export default function InvoiceHistory({ userOrders }) {
                 </Box>
 
                 <Divider />
-                <Box sx={{
+                <Box
+                  sx={{
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "center",
-                  }}> 
-                <Typography
-                  variant="body1"
-                  sx={{ textAlign: "left", fontWeight: 500 }}
-                >
-                  Total: ${order.total || "N/A"}
-                </Typography>
-                <a
-                  href={order.invoice?.pdfUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    color: "#1976d2",
-                    textDecoration: "none",
-                    fontWeight: "bold",
                   }}
                 >
-                  View Invoice PDF
-                </a>
+                  <Typography
+                    variant="body1"
+                    sx={{ textAlign: "left", fontWeight: 500 }}
+                  >
+                    Total: ${order.total || "N/A"}
+                  </Typography>
+                  <a
+                    href={order.invoice?.pdfUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      color: "#1976d2",
+                      textDecoration: "none",
+                      fontWeight: "bold",
+                    }}
+                  >
+                    View Invoice PDF
+                  </a>
                 </Box>
               </Paper>
             ))
