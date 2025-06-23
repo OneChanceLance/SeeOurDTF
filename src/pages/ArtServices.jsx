@@ -1,12 +1,30 @@
 import React, { useEffect, useState } from "react";
 import UploadButton from "../components/ArtPage/UploadButton";
-import { getStorage, ref, uploadBytes, getDownloadURL, uploadString } from "firebase/storage";
-import { getFirestore, doc, setDoc, updateDoc, getDocs, collection, getDoc, Timestamp } from "firebase/firestore";
+import ArtImageBox from "../components/ArtPage/ArtConfig";
+import {
+  getStorage,
+  ref,
+  uploadBytes,
+  getDownloadURL,
+  uploadString,
+} from "firebase/storage";
+import {
+  getFirestore,
+  doc,
+  setDoc,
+  updateDoc,
+  getDocs,
+  collection,
+  getDoc,
+  Timestamp,
+} from "firebase/firestore";
 import { v4 as uuidv4 } from "uuid"; // to generate unique file IDs
 import { getAuth } from "firebase/auth";
-import { Box, Typography, Button } from "@mui/material";
+import { Box, Typography, Button, TextField } from "@mui/material";
 import { useNavigate } from "react-router-dom";
 import SendButton from "../components/ArtPage/SendButton";
+import ErrorFileType from "../components/ArtPage/ErrorFileType";
+import OrderSent from "../components/ArtPage/OrderSent";
 
 export default function ArtServices() {
   const db = getFirestore();
@@ -14,6 +32,7 @@ export default function ArtServices() {
 
   const [files, setFiles] = useState([]);
   const [previews, setPreviews] = useState([]);
+  const [showError, setShowError] = useState(false);
   const [instructions, setInstructions] = useState([]);
   const [names, setNames] = useState([]);
   const [success, setSuccess] = useState(false);
@@ -30,7 +49,34 @@ export default function ArtServices() {
     const selected = Array.from(e.target.files);
     setFiles(selected);
     setInstructions(Array(selected.length).fill(""));
-    setNames(selected.map(file => file.name));
+    // Only allow png, jpg, jpeg files
+    // Allowed file types with labels for clarity
+    const allowedTypes = [
+      // PNG
+      "image/png",          // .png
+
+      // JPEG/JPG
+      "image/jpeg",         // .jpg, .jpeg
+      "image/jpg",          // .jpg (some browsers)
+
+      // SVG
+      "image/svg",          // .svg (non-standard, most browsers use image/svg+xml)
+
+      // BMP
+      "image/bmp",          // .bmp
+      "image/x-ms-bmp",     // .bmp (alternative MIME type)
+
+      // TIFF
+      "image/tiff",         // .tif, .tiff
+      "image/x-tiff",       // .tif, .tiff (alternative MIME type)
+    ];
+    const filtered = selected.filter(file => allowedTypes.includes(file.type));
+    setFiles(filtered);
+    setInstructions(Array(filtered.length).fill(""));
+    setNames(filtered.map((file) => file.name));
+    if (filtered.length < selected.length) {
+      setShowError(true)
+    }
   };
 
   const handleInstructionChange = (index, value) => {
@@ -51,7 +97,7 @@ export default function ArtServices() {
     while (exists) {
       id = Math.floor(10000000 + Math.random() * 90000000).toString();
       const snapshot = await getDocs(collection(db, "artOrders"));
-      exists = snapshot.docs.some(doc => doc.id === id);
+      exists = snapshot.docs.some((doc) => doc.id === id);
     }
     return id;
   };
@@ -72,7 +118,7 @@ export default function ArtServices() {
       attachments: [],
       createdAt: Timestamp.now(),
       status: "Pending",
-      customerid: customerId,
+      customerId: customerId,
     });
 
     // Wait for Firestore doc to be readable/propagated
@@ -96,8 +142,9 @@ export default function ArtServices() {
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
-      const ext = file.name.split('.').pop() || 'png';
-      const cleanName = names[i].includes('.') ? names[i] : `${names[i]}.${ext}`;
+      const ext = file.name.split(".").pop() || "png";
+      const baseName = names[i].replace(/\.[^/.]+$/, "");
+      const cleanName = `${baseName}.${ext}`;
       const fileRef = ref(storage, `artServices/${orderId}/${cleanName}`);
 
       console.log(`Uploading file ${file.name} as ${cleanName}`);
@@ -128,9 +175,17 @@ export default function ArtServices() {
     setNames([]);
   };
 
-  const canSubmit = files.length > 0 && names.every(name => name.trim() !== "") && instructions.every(instr => instr.trim() !== "");
+  const canSubmit =
+    files.length > 0 &&
+    names.every((name) => name.trim() !== "") &&
+    instructions.every((instr) => instr.trim() !== "");
 
   return (
+    <>
+          {showError && (
+            <ErrorFileType onClick={() => setShowError(false)} />
+          )}
+
     <div
       className="art-services-page"
       style={{
@@ -148,6 +203,7 @@ export default function ArtServices() {
         {/* Left Column */}
         <div
           style={{
+marginLeft: "10%",
             width: "300px",
             padding: "2rem",
             display: "flex",
@@ -158,21 +214,37 @@ export default function ArtServices() {
           }}
         >
           <h1>Need help with art?</h1>
-          <p style={{ fontSize: "1rem", padding: "0.75rem", fontWeight: "lighter", textAlign: "center", marginTop: "-1rem" }}>
-            Upload your file(s) below and our team will assist in making your work ready for print!
+          <p
+            style={{
+              fontSize: "1rem",
+              padding: "0.75rem",
+              fontWeight: "lighter",
+              textAlign: "center",
+              marginTop: "-1rem",
+            }}
+          >
+            Upload your file(s) below and our team will assist in making your
+            work ready for print!
           </p>
 
           <UploadButton onClick={handleFileChange} />
 
           <h2>Our Art Services Include:</h2>
-          <ul style={{ fontWeight: "lighter", textAlign: "left", fontSize: "1.4rem" }}>
+          <ul
+            style={{
+              fontWeight: "lighter",
+              textAlign: "left",
+              fontSize: "1.4rem",
+            }}
+          >
             <li>Background Removal</li>
             <li>Vector Creation</li>
             <li>Image Upscaling</li>
           </ul>
+          
         </div>
 
-        {/* Right Column */}
+        {/* Middle Column */}
         <div
           style={{
             flex: 1,
@@ -180,41 +252,24 @@ export default function ArtServices() {
             overflowY: "auto",
           }}
         >
-          <div style={{ display: "flex", flexDirection: "row", gap: "2rem", flexWrap: "wrap" }}>
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "row",
+              gap: "2rem",
+              flexWrap: "wrap",
+            }}
+          >
             {previews.map((src, index) => (
-              <div key={index} style={{ marginTop: "1rem", minWidth: "200px", maxWidth: "220px" }}>
-                <img src={src} alt={`preview-${index}`} style={{ width: "100px", height: "auto" }} />
-                <input
-                  type="text"
-                  placeholder="Enter custom name"
-                  value={names[index]}
-                  onChange={(e) => handleNameChange(index, e.target.value)}
-                  style={{
-                    marginTop: "0.5rem",
-                    width: "100%",
-                    padding: "10px",
-                    borderRadius: "6px",
-                    border: "1px solid #ccc",
-                    fontSize: "1rem",
-                    fontFamily: "Anek Latin"
-                  }}
-                />
-                <input
-                  type="text"
-                  placeholder="Enter instructions"
-                  value={instructions[index]}
-                  onChange={(e) => handleInstructionChange(index, e.target.value)}
-                  style={{
-                    marginTop: "0.5rem",
-                    width: "100%",
-                    padding: "10px",
-                    borderRadius: "6px",
-                    border: "1px solid #ccc",
-                    fontSize: "1rem",
-                    fontFamily: "Anek Latin"
-                  }}
-                />
-              </div>
+              <ArtImageBox
+                key={index}
+                index={index}
+                src={src}
+                nameValue={names[index]}
+                onNameChange={handleNameChange}
+                instructionsValue={instructions[index]}
+                onInstructionsChange={handleInstructionChange}
+              />
             ))}
           </div>
 
@@ -224,64 +279,65 @@ export default function ArtServices() {
             </div>
           )}
         </div>
+                {/* Right Column */}
+        <div
+          style={{
+                        marginRight: "10%",
+            width: "300px",
+            padding: "2rem",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            fontWeight: "bold",
+            fontSize: "1rem",
+          }}
+        >
+          <h2 style={{ marginTop: "2rem" }}>Quote Pricing:</h2>
+          <ul
+            style={{
+              fontWeight: "lighter",
+              textAlign: "left",
+              fontSize: "1.2rem",
+              listStyleType: "disc",
+              paddingLeft: "1.2rem",
+            }}
+          >
+            <li>
+              <strong>Easy</strong> – $15
+              <br />
+              <span style={{ fontSize: "1rem", fontWeight: "normal" }}>
+                Simple tasks like background removal or minor touch-ups.
+              </span>
+            </li>
+            <li>
+              <strong>Average</strong> – $30
+              <br />
+              <span style={{ fontSize: "1rem", fontWeight: "normal" }}>
+                More detailed edits such as image upscaling, moderate vectorization, or color corrections.
+              </span>
+            </li>
+            <li>
+              <strong>Hard</strong> – $50
+              <br />
+              <span style={{ fontSize: "1rem", fontWeight: "normal" }}>
+                Complex vector tracing, redrawing, or combining multiple elements into one design.
+              </span>
+            </li>
+            <li>
+              <strong>Conceptual Art</strong> – Custom Quote
+              <br />
+              <span style={{ fontSize: "1rem", fontWeight: "normal" }}>
+                Original artwork or full design ideas created from scratch based on your vision.
+              </span>
+            </li>
+          </ul>
+        </div>
+
       </div>
       {success && (
-        <Box sx={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          width: '100vw',
-          height: '100vh',
-          backgroundColor: 'rgba(0, 0, 0, 0.75)',
-          zIndex: 1301,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-        }}>
-          <Box sx={{
-            backgroundColor: '#ffffff',
-            padding: '2.5rem 3rem',
-            borderRadius: '12px',
-            boxShadow: '0px 6px 30px rgba(0,0,0,0.4)',
-            maxWidth: '500px',
-            textAlign: 'center',
-            fontFamily: 'Anek Latin',
-            color: '#333',
-          }}>
-            <Typography variant="h4" sx={{ mb: 2, fontFamily: 'Anek Latin', color: '#A7C667', fontWeight: 'bold' }}>
-              Success!
-            </Typography>
-            <Typography variant="h6" sx={{ fontFamily: 'Anek Latin', mb: 1, color: '#5A6872' }}>
-              Your art service order has been successfully sent.
-            </Typography>
-            <Typography variant="body1" sx={{ fontFamily: 'Anek Latin', mb: 3, color: '#5A6872' }}>
-              Thank you for your order. You’ll receive a confirmation email shortly and order details will be attached to your account.
-            </Typography>
-            <Button
-              variant="contained"
-              color="primary"
-              sx={{
-                mb: 1,
-                backgroundColor: '#A7C667',
-                color: 'white',
-                borderRadius: '8px',
-                px: 3,
-                py: 0,
-                fontWeight: '1000',
-                fontFamily: 'Anek Latin',
-                fontSize: '1.4rem',
-                textTransform: 'uppercase',
-                '&:hover': {
-                  backgroundColor: '#A7C667',
-                }
-              }}
-              onClick={() => navigate('/')}
-            >
-              Return Home
-            </Button>
-          </Box>
-        </Box>
+        <OrderSent onClick={() => navigate('/')}/>
       )}
     </div>
+  </>
   );
 }
