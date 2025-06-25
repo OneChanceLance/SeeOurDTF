@@ -72,12 +72,12 @@ return (
           sx={{
             fontWeight: 600,
             fontSize: "1.2rem",
-            color: "#263238",
+            color: "rgb(84, 90, 93)",
             fontFamily: '"Anek Latin", sans-serif',
             textAlign: "left",
           }}
         >
-          {order.customerName || "Unnamed Customer"}
+          {order.customerName}
         </Typography>
         <Box sx={{ display: "flex", gap: 3, mt: 1 }}>
           <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>

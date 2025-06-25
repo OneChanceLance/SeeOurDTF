@@ -200,7 +200,7 @@ export default function ImageControlPanel({ images, setImages, onArrangeClick })
       </Box>
 
       {/* Controls */}
-      <Box sx={{ flexGrow: 1, p: 2 }}>
+      <Box sx={{ flexGrow: 1, p: 2, overflowY: 'auto', maxHeight: 'calc(70vh - 32px)' }}>
         {images.map((img, i) => (
           <ImageConfig
             key={i}

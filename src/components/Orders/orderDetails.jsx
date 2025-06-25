@@ -124,7 +124,8 @@ export default function OrderDetails({
           >
             <PersonIcon fontSize="small" />
             <Typography>
-              {customerData?.firstName + " " + customerData?.lastName || "N/A"}
+              {customerData.freshbooksClientId?.organization ||
+           `${customerData.firstName || ""} ${customerData.lastName || ""}`.trim() || "Unnamed Customer"}
             </Typography>
           </Box>
           <Box
@@ -136,7 +137,13 @@ export default function OrderDetails({
             }}
           >
             <EmailIcon fontSize="small" />
-            <Typography>{customerData.email || "N/A"}</Typography>
+            <Typography>
+              {customerData.email ? (
+                <a href={`mailto:${customerData.email}`} style={{ color: "#5A6872", textDecoration: "none" }}>
+                  {customerData.email}
+                </a>
+              ) : "N/A"}
+            </Typography>
           </Box>
           <Box
             sx={{
@@ -395,7 +402,10 @@ export default function OrderDetails({
                         const url = window.URL.createObjectURL(blob);
                         const link = document.createElement("a");
                         link.href = url;
-                        link.setAttribute("download", `canvas-${i + 1}.png`);
+                        link.setAttribute(
+                          "download",
+                          `${customerData?.freshbooksClientId?.organization || customerData?.lastName || "order"} ${new Date().toLocaleDateString(undefined, { month: "2-digit", day: "2-digit" }).replace("/", "-")} ${selectedOrder.id} canvas-${i + 1}.png`
+                        );
                         document.body.appendChild(link);
                         link.click();
                         document.body.removeChild(link);

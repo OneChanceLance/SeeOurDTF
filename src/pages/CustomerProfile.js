@@ -57,7 +57,7 @@ function CustomerProfile() {
     const fetchArtOrders = async () => {
       if (userData?.uid) {
         const ordersRef = collection(db, 'artOrders');
-        const q = query(ordersRef, where('customerid', '==', userData.uid));
+        const q = query(ordersRef, where('customerId', '==', userData.uid));
         const snapshot = await getDocs(q);
         const orders = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
         setUserArtOrders(orders);

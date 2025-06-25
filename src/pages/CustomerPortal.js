@@ -58,6 +58,8 @@ function App() {
     <div style={{ padding: 20, maxWidth: "65rem",
       margin: '0 auto',
       alignItems: 'center',
+      minHeight: "100vh",
+      overflowY: "auto",
       justifyContent: 'center',}}>
       {images.length === 0 ? (
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '2rem', flex: 1 }}>

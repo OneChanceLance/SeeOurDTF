@@ -1,4 +1,7 @@
-import React, { useRef, useState, useImperativeHandle, forwardRef } from "react";
+import React, { useRef, useState, useImperativeHandle, forwardRef, useEffect } from "react";
+import { getAuth } from "firebase/auth";
+import { doc, getDoc } from "firebase/firestore";
+import { db } from "../../firebase"; // adjust path if needed
 import ImageControlPanel from "./ImageControlPanel";
 import "./ImageArranger.css";
 import { Box, Button } from "@mui/material";
@@ -18,7 +21,24 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
   const [selectedCanvas, setSelectedCanvas] = useState(null);
   const [pageCanvases, setPageCanvases] = useState([]);
   const [currentPageIndex, setCurrentPageIndex] = useState(0);
+  const [userRate, setUserRate] = useState(0.04);
   const canvasContainerRef = useRef(null);
+
+  useEffect(() => {
+    const auth = getAuth();
+    const user = auth.currentUser;
+    if (user) {
+      const userRef = doc(db, "users", user.uid);
+      getDoc(userRef).then((docSnap) => {
+        if (docSnap.exists()) {
+          const data = docSnap.data();
+          if (data.rate) {
+            setUserRate(parseFloat(data.rate));
+          }
+        }
+      });
+    }
+  }, []);
 
   const handleImageSizeChange = (index, newWidthIn, newHeightIn) => {
     setImages((prevImages) =>
@@ -189,11 +209,24 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
 
     // Compute total area of all pictures (square inches)
     const totalPictureArea = images.reduce(
-      (sum, img) => sum + img.widthIn * img.heightIn * img.quantity,
+      (sum, img) => sum + (parseFloat(img.widthIn.toFixed(2)) * parseFloat(img.heightIn.toFixed(2)) * img.quantity),
       0
     );
 
-    const totalCost = totalPictureArea * 0.04;
+    const rate = () => userRate;
+    const totalCost = images.reduce((sum, img) => {
+      const width = parseFloat(img.widthIn.toFixed(2));
+      const height = parseFloat(img.heightIn.toFixed(2));
+      const area = width * height;
+      const quantity = img.quantity;
+      const unitCost = Math.round(area * rate() * 100) / 100;
+      const subtotal = unitCost * quantity;
+      console.log(
+        `📐 ${img.name || "Unnamed"}: ${width}in × ${height}in × ${quantity} × $${rate().toFixed(2)} = $${subtotal}`
+      );
+      return sum + subtotal;
+    }, 0);
+
     console.log("Total Cost:", totalCost);
     console.log("Total Square Inches:", totalPictureArea);
 
@@ -204,8 +237,23 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
   useImperativeHandle(ref, () => ({
     arrange: () => {
       const { previewImages, totalCanvasArea } = arrangeAllPages();
-      const totalPictureArea = images.reduce((sum, img) => sum + img.widthIn * img.heightIn * img.quantity, 0);
-      const totalCost = totalPictureArea * 0.04;
+      const totalPictureArea = images.reduce(
+        (sum, img) => sum + (parseFloat(img.widthIn.toFixed(2)) * parseFloat(img.heightIn.toFixed(2)) * img.quantity),
+        0
+      );
+      const rate = () => userRate;
+      const totalCost = images.reduce((sum, img) => {
+        const width = parseFloat(img.widthIn.toFixed(2));
+        const height = parseFloat(img.heightIn.toFixed(2));
+        const area = width * height;
+        const quantity = img.quantity;
+        const unitCost = Math.round(area * rate() * 100) / 100;
+        const subtotal = unitCost * quantity;
+        console.log(
+          `📐 ${img.name || "Unnamed"}: ${width}in × ${height}in × ${quantity} × $${rate().toFixed(2)} = $${subtotal}`
+        );
+        return sum + subtotal;
+      }, 0);
       if (typeof onPreviewGenerated === "function") {
         const totalImages = previewImages.length;
         const pictures = images.map((img) => ({
@@ -237,8 +285,23 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
         onArrangeClick={() => {
           const { previewImages, totalCanvasArea } = arrangeAllPages();
           // Calculate total area of all images (square inches)
-          const totalPictureArea = images.reduce((sum, img) => sum + img.widthIn * img.heightIn * img.quantity, 0);
-          const totalCost = totalPictureArea * 0.04;
+          const totalPictureArea = images.reduce(
+            (sum, img) => sum + (parseFloat(img.widthIn.toFixed(2)) * parseFloat(img.heightIn.toFixed(2)) * img.quantity),
+            0
+          );
+          const rate = () => userRate;
+          const totalCost = images.reduce((sum, img) => {
+            const width = parseFloat(img.widthIn.toFixed(2));
+            const height = parseFloat(img.heightIn.toFixed(2));
+            const area = width * height;
+            const quantity = img.quantity;
+            const unitCost = Math.round(area * rate() * 100) / 100;
+            const subtotal = unitCost * quantity;
+            console.log(
+              `📐 ${img.name || "Unnamed"}: ${width}in × ${height}in × ${quantity} × $${rate().toFixed(2)} = $${subtotal}`
+            );
+            return sum + subtotal;
+          }, 0);
           if (typeof onPreviewGenerated === "function") {
             const totalImages = previewImages.length; // Number of sheets
             // Compute distinct picture counts with dimensions

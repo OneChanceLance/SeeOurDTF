@@ -181,7 +181,7 @@ export default function OrderHistory({ userOrders }) {
                   <Box sx={{ display: 'flex', alignItems: 'center' }}>
                     <InventoryIcon fontSize="small" sx={{ mr: 1, color: '#5A6872' }} />
                     <Typography variant="body2">
-                     Items: {order.images?.length || "N/A"}
+                     Canvasses: {order.images?.length || "N/A"}
                     </Typography>
                   </Box>
                 </Grid>

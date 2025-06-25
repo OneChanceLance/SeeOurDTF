@@ -39,12 +39,10 @@ function Login() {
         const userDocSnap = await getDoc(userDocRef);
 
         if (userDocSnap.exists() && userDocSnap.data().role === 1) {
-          console.log("Granting admin claim for user:", userCredential.user.uid);
           const grantAdmin = httpsCallable('grantAdminClaimIfEligible');
           try {
             await grantAdmin();
           } catch (e) {
-            console.warn("Admin claim not granted:", e.message);
           }
         }
 

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import AdminPanel from "./AdminPanel";
 import OrdersPanel from "./OrdersPanel";
 import ImagesPanel from "./ImagesPanel";
-import { Card, CardContent, Typography, Box, Button } from "@mui/material";
+import { Card, CardContent, Typography, Box, Button, Chip } from "@mui/material";
 import { styles } from "./muiStyles";
 import { createTheme, ThemeProvider, CssBaseline } from "@mui/material";
 import DashboardIcon from "@mui/icons-material/Dashboard";
@@ -30,20 +30,50 @@ export default function OrdersPage() {
   const [selectedPage, setSelectedPage] = useState("admin");
   const [users, setUsers] = useState([]);
   const [isAuthorized, setIsAuthorized] = useState(null);
+  const [newOrderCount, setNewOrderCount] = useState(0);
+  const [newArtOrderCount, setNewArtOrderCount] = useState(0);
+  const [resetSelectedOrder, setResetSelectedOrder] = useState(false);
 
+  const [lastKnownOrderTimestamp, setLastKnownOrderTimestamp] = useState(() => {
+    return parseInt(localStorage.getItem("lastKnownOrderTimestamp") || "0", 10);
+  });
 
-  const fetchOrders = async () => {
+  const setupOrdersPolling = async () => {
     try {
-      const snapshot = await getDocs(
-        query(collection(db, "orders"), orderBy("createdAt", "desc"))
-      );
-      const ordersData = snapshot.docs.map((doc) => ({
+      const snapshot = await getDocs(query(collection(db, "orders"), orderBy("createdAt", "desc")));
+      const ordersData = snapshot.docs.map(doc => ({
         id: doc.id,
         ...doc.data(),
       }));
       setOrders(ordersData);
+
+      let latestTimestamp = 0;
+      const lastKnown = parseInt(localStorage.getItem("lastKnownOrderTimestamp") || "0", 10);
+      const newOrders = [];
+
+      for (const doc of snapshot.docs) {
+        const data = doc.data();
+        const createdAt = data.createdAt?.toMillis?.();
+        if (createdAt > latestTimestamp) latestTimestamp = createdAt;
+        if (createdAt && createdAt > lastKnown) {
+          newOrders.push({ id: doc.id, ...data });
+        }
+      }
+
+      if (newOrders.length > 0 && Notification.permission === "granted") {
+        new Notification("🧾 New DTF Order", {
+          body: `${newOrders.length} new order${newOrders.length > 1 ? "s" : ""} received!`,
+          icon: "/order-icon.png",
+        });
+      }
+
+      if (latestTimestamp > lastKnown) {
+        localStorage.setItem("lastKnownOrderTimestamp", latestTimestamp.toString());
+      }
+
+      setNewOrderCount(newOrders.length);
     } catch (error) {
-      console.error("❌ Failed to fetch orders from Firestore:", error);
+      console.error("❌ Failed to fetch orders:", error);
     }
   };
 
@@ -60,7 +90,7 @@ export default function OrdersPage() {
       });
       await batch.commit();
       console.log("✅ All orders deleted.");
-      fetchOrders(); // Refresh the orders list
+      setupOrdersPolling(); // Refresh the orders list
     } catch (error) {
       console.error("❌ Failed to delete all orders:", error);
     }
@@ -86,10 +116,49 @@ export default function OrdersPage() {
         console.error("Failed to fetch user role:", error);
         setIsAuthorized(false);
       }
+      // Set up orders polling after auth state is determined
+      return () => {
+  unsubscribe();
+};
     });
 
     return () => unsubscribe();
   }, []);
+
+  useEffect(() => {
+    const fetchArtOrders = async () => {
+      try {
+        const snapshot = await getDocs(query(collection(db, "artOrders"), orderBy("createdAt", "desc")));
+        const ordersData = snapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data(),
+        }));
+        const lastVisit = parseInt(localStorage.getItem("lastVisitedArtOrdersPage") || "0", 10);
+        const newOrders = ordersData.filter(order => {
+          const createdAt = order.createdAt?.toMillis?.();
+          return createdAt && createdAt > lastVisit;
+        });
+        setNewArtOrderCount(newOrders.length);
+      } catch (error) {
+        console.error("❌ Failed to fetch art orders:", error);
+      }
+    };
+
+    fetchArtOrders();
+  }, []);
+
+// Request notification permission on mount
+useEffect(() => {
+  if (Notification.permission !== "granted") {
+    Notification.requestPermission();
+  }
+}, []);
+
+  useEffect(() => {
+    if (resetSelectedOrder) {
+      setResetSelectedOrder(false);
+    }
+  }, [resetSelectedOrder]);
 
   if (isAuthorized === false) {
     return (
@@ -129,7 +198,8 @@ export default function OrdersPage() {
                 variant={selectedPage === "contained"}
                 onClick={() => {
                   setSelectedPage("orders");
-                  fetchOrders();
+                  setupOrdersPolling();
+                  setResetSelectedOrder(true);
                 }}
                 sx={{
                   color: selectedPage === "orders" ? "white" : "#5A6872",
@@ -145,6 +215,18 @@ export default function OrdersPage() {
                 fullWidth
               >
                 DTF Orders
+                {newOrderCount > 0 && (
+                  <Chip
+                    label={newOrderCount}
+                    size="small"
+                    sx={{
+                      ml: 1,
+                      backgroundColor: "rgb(237, 112, 112)",
+                      color: "white",
+                      fontWeight: "bold"
+                    }}
+                  />
+                )}
               </Button>
               <Button
                 startIcon={<ImageIcon />}
@@ -164,6 +246,18 @@ export default function OrdersPage() {
                 fullWidth
               >
                 Art Orders
+                {newArtOrderCount > 0 && (
+                  <Chip
+                    label={newArtOrderCount}
+                    size="small"
+                    sx={{
+                      ml: 1,
+                      backgroundColor: "rgb(237, 112, 112)",
+                      color: "white",
+                      fontWeight: "bold"
+                    }}
+                  />
+                )}
               </Button>
               <Button
                 startIcon={<People />}
@@ -216,7 +310,8 @@ export default function OrdersPage() {
                 key="orders-panel"
                 orders={orders}
                 users={users}
-                fetchOrders={fetchOrders}
+                fetchOrders={setupOrdersPolling}
+                resetSelectedOrder={resetSelectedOrder}
               />
             )}
             {selectedPage === "images" && <ImagesPanel />}
