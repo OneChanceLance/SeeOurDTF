@@ -26,7 +26,6 @@ function Navbar() {
         const userDoc = await getDoc(doc(db, "users", user.uid));
         if (userDoc.exists()) {
           const data = userDoc.data();
-          console.log("User ID:", user.uid, "Role:", data.role);
           setUserRole(data.role);
           setUserEmail(user.email);
         }

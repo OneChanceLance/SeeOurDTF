@@ -64,14 +64,14 @@ const Checkout = () => {
     const setupPaymentRequest = async () => {
       if (!stripe) return;
 
-      const total = totalSquareInches * costPerInch * (1 - discountPercent);
-      const totalWithFee = chargeStripeFee ? total * 1.03 : total;
+      const baseTotal = state.totalCost || 0;
+      const totalWithFee = chargeStripeFee ? baseTotal * 1.03 : baseTotal;
 
       const pr = stripe.paymentRequest({
         country: 'US',
         currency: 'usd',
         total: {
-          label: 'SODTF Order',
+          label: net30Approved ? 'SODTF Net30 Order' : 'SODTF Stripe Order',
           amount: Math.round(totalWithFee * 100),
         },
         requestPayerName: true,
@@ -153,11 +153,14 @@ const Checkout = () => {
 
     console.log("✅ net30Approved:", net30Approved);
     if (net30Approved) {
-      // Handle Net 30 logic
-      const calculatedTotal = totalSquareInches * costPerInch;
-      const localSubtotal = parseFloat((calculatedTotal * (1 - discountPercent)).toFixed(2));
-      const localTax = parseFloat((localSubtotal * 0.06).toFixed(2));
-      const localTotal = parseFloat((localSubtotal + localTax).toFixed(2));
+      // Use state.totalCost for pictureSubtotal
+      const pictureSubtotal = state.totalCost || 0;
+      console.log("💸 Subtotal before discount:", pictureSubtotal);
+      const localSubtotal = Math.round(pictureSubtotal * 100) / 100;
+      console.log("🔻 Subtotal:", localSubtotal);
+      // Tax logic removed for Net 30 orders
+      const localTotal = Math.round(localSubtotal * 100) / 100;
+      console.log("🧮 Net 30 Total:", localTotal);
 
       const token = await auth.currentUser.getIdToken();
 
@@ -167,8 +170,7 @@ const Checkout = () => {
         quantity: canvasImages.length,
         rate: costPerInch,
         subtotal: localSubtotal,
-        discount: discountPercent,
-
+        // discount: discountPercent, // discount no longer included unless needed later
         total: localTotal,
         amountPaid: 0,
         invoiceNumber: Date.now().toString(),
@@ -193,11 +195,15 @@ const Checkout = () => {
     }
 
     try {
-      // Calculate totals
-      const calculatedTotal = totalSquareInches * costPerInch;
-      const localSubtotal = parseFloat((calculatedTotal * (1 - discountPercent)).toFixed(2));
-      const stripeFee = chargeStripeFee ? parseFloat((localSubtotal * 0.03).toFixed(2)) : 0;
-      const localTotal = parseFloat((localSubtotal + stripeFee).toFixed(2));
+      // Use state.totalCost for pictureSubtotal
+      const pictureSubtotal = state.totalCost;
+      console.log("💸 Subtotal before discount:", pictureSubtotal);
+      const localSubtotal = Math.round(pictureSubtotal * 100) / 100;
+      console.log("🔻 Subtotal:", localSubtotal);
+      const stripeFee = chargeStripeFee ? Math.round(localSubtotal * 0.03 * 100) / 100 : 0;
+      console.log("💳 Stripe fee included?", chargeStripeFee, "→ Stripe fee:", stripeFee);
+      const localTotal = Math.round((localSubtotal + stripeFee) * 100) / 100;
+      console.log("🧮 Stripe Total (subtotal + stripeFee):", localTotal);
       console.log("💰 Calculated totals:", {
         subtotal: localSubtotal,
         stripeFee,
@@ -245,7 +251,7 @@ const Checkout = () => {
         quantity: canvasImages.length,
         rate: costPerInch,
         subtotal: localSubtotal,
-        discount: discountPercent,
+        // discount: discountPercent, // discount no longer included unless needed later
         total: localTotal,
         paymentTerms: 'Stripe',
         amountPaid: localTotal,
@@ -366,19 +372,12 @@ const Checkout = () => {
             <Typography variant="h5" gutterBottom>Order Summary</Typography>
             <Divider sx={{ my: 2 }} />
             <Typography variant="body1">Total Images: {totalImages}</Typography>
-            <Typography variant="body1">Total Square Inches: {totalSquareInches.toFixed(2)}</Typography>
-            <Typography variant="body1">Cost per Square Inch: ${costPerInch.toFixed(2)}</Typography>
-            <Typography variant="body1">Subtotal: {(totalSquareInches * costPerInch * (1 - discountPercent)).toFixed(2)}</Typography>
+            <Typography variant="body1">Cost per Square Inch: ${(Math.round(costPerInch * 100) / 100).toFixed(2)}</Typography>
             <Box sx={{ display: 'flex', justifyContent: 'center', my: 2 }}>
               <hr width="50%" />
             </Box>
             <Typography variant="h6" sx={{ mt: 2 }}>
-              Total Cost: {(totalSquareInches * costPerInch * (1 - discountPercent) * (chargeStripeFee ? 1.03 : 1)).toFixed(2)}
-              {discountPercent > 0 && (
-                <Typography variant="caption" display="block" color="success.main">
-                  Discount applied: {Math.round(discountPercent * 100)}%
-                </Typography>
-              )}
+              Total Cost: ${(Math.round(state.totalCost * (chargeStripeFee ? 1.03 : 1) * 100) / 100).toFixed(2)}
             </Typography>
             {chargeStripeFee && (
               <Typography variant="caption" display="block" color="text.secondary">

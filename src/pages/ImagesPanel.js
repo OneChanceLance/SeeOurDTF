@@ -7,8 +7,14 @@ import {
   Chip,
   Divider,
   Grid,
-  IconButton
+  IconButton,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem
 } from '@mui/material';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import ReceiptIcon from '@mui/icons-material/Receipt';
 import CalendarTodayIcon from '@mui/icons-material/CalendarToday';
 import LocalAtmIcon from '@mui/icons-material/LocalAtm';
@@ -17,6 +23,9 @@ import CloseIcon from '@mui/icons-material/Close';
 import Dialog from '@mui/material/Dialog';
 import DialogContent from '@mui/material/DialogContent';
 import { getFirestore, collection, getDocs, getDoc, doc, updateDoc } from 'firebase/firestore';
+import { event } from 'jquery';
+
+import OrderDetails from '../components/Admin/Art/OrderDetails';
 
 export default function ImagesPanel() {
   const [selectedOrder, setSelectedOrder] = useState(null);
@@ -30,7 +39,13 @@ export default function ImagesPanel() {
   const [sortOption, setSortOption] = useState('desc'); // 'desc' or 'asc'
 
   const [artOrders, setArtOrders] = useState([]);
+  const [customerData, setCustomerData] = useState(null);
   const db = getFirestore();
+
+  useEffect(() => {
+    const now = Date.now();
+    localStorage.setItem("lastVisitedArtOrdersPage", now.toString());
+  }, []);
 
   useEffect(() => {
     const fetchOrders = async () => {
@@ -38,12 +53,14 @@ export default function ImagesPanel() {
       const orders = await Promise.all(snapshot.docs.map(async docSnap => {
         const data = docSnap.data();
         let customerName = 'Unknown Customer';
-        if (data.customerid) {
+        if (data.customerId) {
           try {
-            const userSnap = await getDoc(doc(db, 'users', data.customerid));
+            const userSnap = await getDoc(doc(db, 'users', data.customerId));
             if (userSnap.exists()) {
-              const userData = userSnap.data();
-              customerName = `${userData.firstName || ''} ${userData.lastName || ''}`.trim();
+                const userData = userSnap.data();
+                customerName = userData.freshbooksClientId?.organization
+                ? userData.freshbooksClientId.organization
+                : `${userData.firstName || ''} ${userData.lastName || ''}`.trim();
             }
           } catch (err) {
             console.error("Failed to fetch user:", err);
@@ -79,13 +96,59 @@ export default function ImagesPanel() {
     }
   }, [selectedOrder]);
 
-  const handleOpenDetails = (order) => {
+  const handleOpenDetails = async (order) => {
+    if (order.customerId) {
+      try {
+        const userSnap = await getDoc(doc(db, 'users', order.customerId));
+        if (userSnap.exists()) {
+          setCustomerData(userSnap.data());
+        } else {
+          setCustomerData(null);
+        }
+      } catch (err) {
+        console.error("Failed to fetch user data:", err);
+        setCustomerData(null);
+      }
+    } else {
+      setCustomerData(null);
+    }
+
     setSelectedOrder(order);
   };
 
   const handleCloseDetails = () => {
     setSelectedOrder(null);
   };
+
+const handleStatusChange = async (eventOrId, maybeStatus) => {
+  let orderId, newStatus;
+
+  if (typeof eventOrId === 'object' && eventOrId.target) {
+    // Called from <Select onChange>
+    newStatus = eventOrId.target.value;
+    orderId = selectedOrder.id;
+  } else {
+    // Called from a manual call like handleStatusChange(id, "Due")
+    orderId = eventOrId;
+    newStatus = maybeStatus;
+  }
+
+  if (!newStatus || !orderId) return;
+
+  try {
+    const orderRef = doc(db, 'artOrders', orderId);
+    await updateDoc(orderRef, { status: newStatus });
+
+    setSelectedOrder(prev => ({ ...prev, status: newStatus }));
+    setArtOrders(prev =>
+      prev.map(order =>
+        order.id === orderId ? { ...order, status: newStatus } : order
+      )
+    );
+  } catch (error) {
+    console.error('Error updating status:', error);
+  }
+};
 
   return (
     <Box
@@ -126,7 +189,7 @@ export default function ImagesPanel() {
           >
             <option value="">All Statuses</option>
             <option value="Pending">Pending</option>
-            <option value="In Progress">In Progress</option>
+            <option value="Due">Due</option>
             <option value="Downloaded">Downloaded</option>
             <option value="Completed">Completed</option>
             <option value="Cancelled">Cancelled</option>
@@ -236,181 +299,15 @@ export default function ImagesPanel() {
           </DialogContent>
         </Dialog>
         {selectedOrder && (
-          <Box
-            sx={{
-              position: 'fixed',
-              top: 0,
-              left: 0,
-              width: '100vw',
-              height: '100vh',
-              backgroundColor: 'rgba(0, 0, 0, 0.75)',
-              zIndex: 1301,
-              display: 'flex',
-              justifyContent: 'center',
-              alignItems: 'center',
-            }}
-          >
-            <Box
-              sx={{
-                backgroundColor: '#ffffff',
-                padding: '2.5rem 3rem',
-                borderRadius: '12px',
-                boxShadow: '0px 6px 30px rgba(0,0,0,0.4)',
-                maxWidth: '700px',
-                width: '90%',
-                textAlign: 'left',
-                fontFamily: 'Anek Latin',
-                color: '#333',
-                position: 'relative',
-                maxHeight: '80vh',
-                overflowY: 'auto',
-              }}
-            >
-              <IconButton
-                onClick={handleCloseDetails}
-                sx={{ position: 'absolute', top: 8, right: 8 }}
-              >
-                <CloseIcon />
-              </IconButton>
-
-              <Typography variant="h5" fontWeight={600} color="#5A6872" mb={2}>
-                🧾 Order Summary
-              </Typography>
-
-              <Divider sx={{ mb: 2 }} />
-
-              <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 4, mb: 4 }}>
-                {/* Left Column */}
-                <Box>
-                  <Typography variant="subtitle2" color="text.secondary" gutterBottom>Order ID</Typography>
-                  <Typography fontWeight={600} fontSize="1.1rem">{selectedOrder.id}</Typography>
-                  <Box sx={{ mt: 2 }}>
-                    <Typography variant="subtitle2" color="text.secondary" gutterBottom>Created</Typography>
-                    <Typography fontSize="0.95rem">
-                      {selectedOrder.createdAt?.toDate?.().toLocaleString([], {
-                        dateStyle: 'medium',
-                        timeStyle: 'short'
-                      }) || 'Unknown date'}
-                    </Typography>
-                  </Box>
-                </Box>
-
-                {/* Right Column */}
-                <Box>
-                  {editingStatus ? (
-                    <Box sx={{ mt: 1 }}>
-                      <select
-                        value={selectedOrder.status}
-                        onChange={async (e) => {
-                          const newStatus = e.target.value;
-                          try {
-                            const orderRef = doc(db, 'artOrders', selectedOrder.id);
-                            await updateDoc(orderRef, { status: newStatus });
-                            setSelectedOrder(prev => ({ ...prev, status: newStatus }));
-                            setArtOrders(prev =>
-                              prev.map(order =>
-                                order.id === selectedOrder.id ? { ...order, status: newStatus } : order
-                              )
-                            );
-                          } catch (error) {
-                            console.error('Error updating status:', error);
-                          }
-                          setEditingStatus(false);
-                        }}
-                        style={{
-                          padding: '8px 12px',
-                          borderRadius: '6px',
-                          fontFamily: 'Anek Latin',
-                          fontWeight: 'bold',
-                          border: '1px solid #ccc'
-                        }}
-                      >
-                        <option value="Pending">Pending</option>
-                        <option value="In Progress">In Progress</option>
-                        <option value="Completed">Completed</option>
-                        <option value="Cancelled">Cancelled</option>
-                      </select>
-                    </Box>
-                  ) : (
-                    <Chip
-                      label={selectedOrder.status}
-                      color={
-                        selectedOrder.status === 'Completed'
-                          ? 'success'
-                          : selectedOrder.status === 'In Progress'
-                            ? 'info'
-                            : selectedOrder.status === 'Downloaded'
-                              ? 'warning'
-                              : 'error'
-                      }
-                      sx={{ fontWeight: 600, cursor: 'pointer' }}
-                      onClick={() => setEditingStatus(true)}
-                    />
-                  )}
-              
-                </Box>
-              </Box>
-
-              {selectedOrder.invoice?.pdfUrl && (
-                <Box sx={{ mt: 4 }}>
-                  <Button
-                    variant="contained"
-                    fullWidth
-                    sx={{ backgroundColor: '#3f51b5' }}
-                    onClick={() => window.open(selectedOrder.invoice.pdfUrl, '_blank')}
-                  >
-                    📄 View Invoice
-                  </Button>
-                </Box>
-              )}
-              {selectedOrder.attachments?.length > 0 && (
-                <Box sx={{ mt: 4 }}>
-                  <Typography variant="subtitle1" fontWeight={600} gutterBottom>
-                    Uploaded Images
-                  </Typography>
-                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    {selectedOrder.attachments.map((img, index) => (
-                      <Box key={index} sx={{ display: 'flex', alignItems: 'center', gap: 2, border: '1px solid #ddd', borderRadius: 2, p: 2 }}>
-                        <img
-                          src={img.url}
-                          alt={`Uploaded ${index + 1}`}
-                          style={{ maxHeight: '80px', borderRadius: '4px' }}
-                        />
-                        <Box sx={{ flex: 1 }}>
-                          <Typography variant="body2" color="text.secondary">
-                            {img.instructions || 'No instructions'}
-                          </Typography>
-                        </Box>
-                        <Button
-                          variant="outlined"
-                          onClick={() => {
-                            fetch(img.url)
-                              .then(response => response.blob())
-                              .then(blob => {
-                                const url = window.URL.createObjectURL(blob);
-                                const link = document.createElement('a');
-                                link.href = url;
-                                link.download = `${img.name}`;
-                                link.style.display = 'none';
-                                                        document.body.appendChild(link);
-                                link.click();
-                                document.body.removeChild(link);
-                                window.URL.revokeObjectURL(img.url);
-                              });
-                          }}
-                        >
-                          Download
-                        </Button>
-                      </Box>
-                    ))}
-                  </Box>
-                </Box>
-              )}
-            </Box>
-          </Box>
-
-
-        )}
+  <OrderDetails
+    selectedOrder={selectedOrder}
+    setSelectedOrder={setSelectedOrder}
+    handleCloseDetails={handleCloseDetails}
+    handleStatusChange={handleStatusChange}
+    db={db}
+    customerData={customerData}
+  />
+)}
       </Box>
     </Box>
   );

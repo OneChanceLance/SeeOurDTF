@@ -24,13 +24,15 @@ import { doc, getDoc, updateDoc, deleteDoc } from "firebase/firestore";
 import { db } from "../firebase";
 import OrderCard from "../components/Orders/orderCard"; // adjust path as needed
 import OrderDetails from "../components/Orders/orderDetails";
+import Pagination from "@mui/material/Pagination";
 
-function OrdersPanel({ orders, users, fetchOrders }) {
+function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
   const [orderStatusUpdates, setOrderStatusUpdates] = useState({});
   const [userDetails, setUserDetails] = useState({});
   const [previewToggles, setPreviewToggles] = useState({});
   const [searchTerm, setSearchTerm] = useState("");
   const [activeOrder, setActiveOrder] = useState(null);
+  const [currentPage, setCurrentPage] = useState(1);
   const togglePreview = (orderId) => {
     setPreviewToggles((prev) => ({
       ...prev,
@@ -38,6 +40,12 @@ function OrdersPanel({ orders, users, fetchOrders }) {
     }));
   };
 
+    useEffect(() => {
+      if (resetSelectedOrder) {
+        setActiveOrder(false);
+      }
+    }, [resetSelectedOrder]);
+  
   const handleDownloadAll = async (order) => {
     const zip = new JSZip();
     const customerId = order.customerId;
@@ -60,22 +68,33 @@ function OrdersPanel({ orders, users, fetchOrders }) {
   };
 
   useEffect(() => {
+    const now = Date.now();
+    localStorage.setItem("lastVisitedOrdersPage", now.toString());
+  }, []);
+
+  useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (!user) return;
       const fetchUsers = async () => {
         const newUserDetails = { ...userDetails };
-        for (const order of orders) {
-          const customerId = order.customerId;
-          if (!newUserDetails[customerId]) {
-            const docRef = doc(db, "users", customerId);
-            const docSnap = await getDoc(docRef);
-            if (docSnap.exists()) {
-              newUserDetails[customerId] = docSnap.data();
-            } else {
-              newUserDetails[customerId] = { firstName: "Loading", lastName: "" };
-            }
-          }
-        }
+        const missingCustomerIds = orders
+          .map((order) => order.customerId)
+          .filter((id, i, arr) => !newUserDetails[id] && arr.indexOf(id) === i); // unique and missing only
+
+        const userFetches = missingCustomerIds.map(async (id) => {
+          const docRef = doc(db, "users", id);
+          const docSnap = await getDoc(docRef);
+          return {
+            id,
+            data: docSnap.exists() ? docSnap.data() : { firstName: "Loading", lastName: "" }
+          };
+        });
+
+        const results = await Promise.all(userFetches);
+        results.forEach(({ id, data }) => {
+          newUserDetails[id] = data;
+        });
+
         setUserDetails(newUserDetails);
       };
       if (orders.length > 0) fetchUsers();
@@ -129,7 +148,7 @@ function OrdersPanel({ orders, users, fetchOrders }) {
         >
           <Box sx={{ display: "flex", alignItems: "center", gap: 2, mb: 2 }}>
             <TextField
-              label="Search by customer name"
+              label="Search by customer/organization/id"
               variant="outlined"
               size="small"
               fullWidth
@@ -150,54 +169,76 @@ function OrdersPanel({ orders, users, fetchOrders }) {
             <p>No Orders</p>
           ) : (
             <Box sx={{ maxHeight: "60vh", overflowY: "auto", pr: 1 }}>
-              {orders
-                .filter((order) => {
-                  const user = userDetails[order.customerId];
-                  const fullName = user
-                    ? `${user.firstName} ${user.lastName}`.toLowerCase()
-                    : "";
-                  const orderId = order.id?.toString().toLowerCase() ?? "";
-                  const search = searchTerm.toLowerCase();
-                  return fullName.includes(search) || orderId.includes(search);
-                })
-                .sort((a, b) => {
-                  const aDate = a.createdAt?.toDate?.() ?? new Date(a.createdAt);
-                  const bDate = b.createdAt?.toDate?.() ?? new Date(b.createdAt);
-                  return bDate - aDate;
-                })
-                .map((order) => {
-                  if (!order || !order.id) {
-                    console.warn("Missing order or _id:", order);
-                    return null;
-                  }
+              {(() => {
+                const filteredOrders = orders
+                  .filter((order) => {
+                    const user = userDetails[order.customerId];
+                    const fullName = user ? `${user.firstName} ${user.lastName}`.toLowerCase() : "";
+                    const orderId = order.id?.toString().toLowerCase() ?? "";
+                    const companyName = user ? `${user.freshbooksClientId?.organization}`.toLowerCase() : ""
+                    const search = searchTerm.toLowerCase();
+                    return fullName.includes(search) || orderId.includes(search) || companyName.includes(search);
+                  })
+                  .sort((a, b) => {
+                    const aDate = a.createdAt?.toDate?.() ?? new Date(a.createdAt);
+                    const bDate = b.createdAt?.toDate?.() ?? new Date(b.createdAt);
+                    return bDate - aDate;
+                  });
 
-                  const user = userDetails[order.customerId];
-                  const customerName = user
-                    ? `${user.firstName} ${user.lastName}`
-                    : "Loading...";
-                  const imageCount = order.images?.length || 0;
-                  const createdAt = order.createdAt?.toDate?.() || new Date(order.createdAt);
+                const itemsPerPage = 15;
+                const totalPages = Math.ceil(filteredOrders.length / itemsPerPage);
+                const paginatedOrders = filteredOrders.slice(
+                  (currentPage - 1) * itemsPerPage,
+                  currentPage * itemsPerPage
+                );
 
-                  return (
-                    <OrderCard
-                      key={order.id}
-                      order={{
-                        id: order.id,
-                        customerName,
-                        images: order.images,
-                        createdAt,
-                        status: order.status,
-                      }}
-                      onClick={() =>
-                        setActiveOrder({
-                          ...order,
-                          customerName,
-                          customerData: userDetails[order.customerId],
-                        })
+                return (
+                  <>
+                    {paginatedOrders.map((order) => {
+                      if (!order || !order.id) {
+                        console.warn("Missing order or _id:", order);
+                        return null;
                       }
-                    />
-                  );
-                })}
+
+                      const user = userDetails[order.customerId];
+                      const customerName =
+                        user?.freshbooksClientId?.organization ||
+                        `${user?.firstName || ""} ${user?.lastName || ""}`.trim() ||
+                        "Unnamed Customer";
+                      const imageCount = order.images?.length || 0;
+                      const createdAt = order.createdAt?.toDate?.() || new Date(order.createdAt);
+
+                      return (
+                        <OrderCard
+                          key={order.id}
+                          order={{
+                            id: order.id,
+                            customerName,
+                            images: order.images,
+                            createdAt,
+                            status: order.status,
+                          }}
+                          onClick={() =>
+                            setActiveOrder({
+                              ...order,
+                              customerName,
+                              customerData: userDetails[order.customerId],
+                            })
+                          }
+                        />
+                      );
+                    })}
+                    <Box sx={{ display: "flex", justifyContent: "center", mt: 2 }}>
+                      <Pagination
+                        count={totalPages}
+                        page={currentPage}
+                        onChange={(e, value) => setCurrentPage(value)}
+                        color="primary"
+                      />
+                    </Box>
+                  </>
+                )
+              })()}
             </Box>
           )}
         </Box>
@@ -223,3 +264,4 @@ function OrdersPanel({ orders, users, fetchOrders }) {
 }
 
 export default OrdersPanel;
+
