@@ -313,7 +313,7 @@ export default function OrderHistory({ userOrders }) {
                       <Typography variant="body2" color="text.secondary">
                         Size: 
                         {imageDimensions[i]
-                          ? `${(imageDimensions[i].width / 75).toFixed(2)}" × ${(imageDimensions[i].height / 75).toFixed(2)}"`
+                          ? `${(imageDimensions[i].width / 300).toFixed(2)}" × ${(imageDimensions[i].height / 300).toFixed(2)}"`
                           : '...'}
                       </Typography>
                       <Typography variant="body2" color="text.secondary">

@@ -3,71 +3,71 @@ import placeholder from "../images/transfers-placeholder.png"; // Adjust the pat
 
 function Banner() {
   return (
-    <Box sx={{ display: "flex", justifyContent: "center", py: 4,  }}>
+    <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
       <Box
         sx={{
           display: "flex",
           flexDirection: "row",
-          width: "80%",
-          maxWidth: "1200px",
-          height: "400px",
-          border: "4px solid rgb(73, 84, 93)",
-          borderRadius: "12px",
-          boxShadow: "0 4px 12px rgba(0, 0, 0, 0.84)",
+          width: "90%", maxWidth: "70rem",
+          height: "500px",
+
           overflow: "hidden",
-          
         }}
       >
-        {/* Left Text Column */}
-        <Box
-          sx={{
-            flex: 0.8,
-            minWidth: 0,
-            backgroundColor: "#5A6872",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "2rem"
-          }}
-        >
-          <Typography
-            variant="h4"
-            sx={{
-              fontFamily: "Anek Latin",
-              fontWeight: "bold",
-              color: "white",
-              textAlign: "center",
-              fontSize: "2.2rem",
-              maxWidth: "100%"
-            }}
-          >
-            One-Stop Shop for all your Direct-to-Film transfer needs!
-          </Typography>
-        </Box>
-
-        {/* Right Image Column */}
-        <Box
-          sx={{
-            flex: 1.2,
-            minWidth: 0,
-            backgroundColor: "#fff",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "0rem"
-          }}
-        >
-          <Box
-            component="img"
-            src={placeholder}
-            alt="DTF Product Example"
-            sx={{
+        <div className="video-container" style={{ position: "relative", width: "100%", height: "100%" }}>
+          
+          <video
+            src="/video.mp4"
+            autoPlay={true}
+            loop={true}
+            muted={true}
+            playsInline={true}
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
               width: "100%",
               height: "100%",
-              objectFit: "cover"
+              objectFit: "cover",
+              zIndex: "1",
             }}
-          />
-        </Box>
+          >
+            Sorry, your browser doesn't support embedded videos.
+          </video>
+          <img src="/logo2.png" alt="arrow that says See Our Designs" style={{
+            position: "absolute",
+            top: "45%",
+            left: "50%",
+            transform: "translate(-50%, -50%)",
+            width: "15%",
+            height: "auto",
+            zIndex: 2,
+            filter: "drop-shadow(0 15px 24px rgba(0,0,0,0.8))",
+            objectFit: "cover",
+        
+          }}/>
+          <Typography
+            variant="h3"
+            sx={{
+              position: "absolute",
+              top: "80%",
+              left: "50%",
+              transform: "translate(-50%, -50%)",
+              color: "#fff",
+              zIndex: 2,
+              textShadow: "0 4px 24px rgba(0,0,0,0.9)",
+              fontWeight: "bold",
+              fontSize: "5rem",
+              textAlign: "center",
+              width: "90%",
+              pointerEvents: "none",
+              textTransform: "uppercase",
+              fontFamily: "Anek Latin"
+            }}
+          >
+            DTF Made Simple
+          </Typography>
+        </div>
       </Box>
     </Box>
   );

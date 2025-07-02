@@ -6,6 +6,8 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Box, Typography, Paper, Divider, Button, CircularProgress, TextField } from '@mui/material';
 import { Elements, useStripe, useElements, PaymentRequestButtonElement } from '@stripe/react-stripe-js';
 import { stripePromise } from '../stripe';
+
+import { changeDpiDataUrl } from 'changedpi';
 import { getStorage, ref, uploadString, getDownloadURL } from 'firebase/storage';
 
 
@@ -127,9 +129,23 @@ const Checkout = () => {
 
       const filePath = `orders/${userId}/${Date.now()}_${i}.png`;
       const storageRef = ref(storage, filePath);
-      await uploadString(storageRef, imageData, 'data_url');
+      let dataUrl = typeof image === 'string' ? image : image.url;
+      // Normalize to data URL
+      if (!dataUrl.startsWith('data:')) {
+        const resp = await fetch(dataUrl);
+        const blob = await resp.blob();
+        dataUrl = await new Promise(res => {
+          const reader = new FileReader();
+          reader.onload = () => res(reader.result);
+          reader.readAsDataURL(blob);
+        });
+      }
+      // Rewrite PNG to 300 DPI using change-dpi and upload
+      const newDataUrl = await changeDpiDataUrl(dataUrl, 300);
+      await uploadString(storageRef, newDataUrl, 'data_url');
       const downloadURL = await getDownloadURL(storageRef);
       uploadedImageURLs.push(downloadURL);
+      continue;
     }
 
     for (let i = 0; i < pictures.length; i++) {
@@ -146,9 +162,22 @@ const Checkout = () => {
       const pictureName = picture.name || `${Date.now()}_${i}.png`;
       const filePath = `pictures/${userId}/${pictureName}`;
       const storageRef = ref(storage, filePath);
-      await uploadString(storageRef, imageData, "data_url");
+      let dataUrl = picture.file;
+      // Normalize to data URL
+      if (!dataUrl.startsWith('data:')) {
+        const resp = await fetch(dataUrl);
+        const blob = await resp.blob();
+        dataUrl = await new Promise(res => {
+          const reader = new FileReader();
+          reader.onload = () => res(reader.result);
+          reader.readAsDataURL(blob);
+        });
+      }
+      // Upload picture without metadata injection
+      await uploadString(storageRef, dataUrl, 'data_url');
       const downloadURL = await getDownloadURL(storageRef);
       picture.file = downloadURL;
+      continue;
     }
 
     console.log("✅ net30Approved:", net30Approved);
@@ -158,8 +187,10 @@ const Checkout = () => {
       console.log("💸 Subtotal before discount:", pictureSubtotal);
       const localSubtotal = Math.round(pictureSubtotal * 100) / 100;
       console.log("🔻 Subtotal:", localSubtotal);
-      // Tax logic removed for Net 30 orders
-      const localTotal = Math.round(localSubtotal * 100) / 100;
+      const stripeFee = chargeStripeFee ? Math.round(localSubtotal * 0.03 * 100) / 100 : 0;
+      console.log("💳 Stripe fee included?", chargeStripeFee, "→ Stripe fee:", stripeFee);
+      const localTotal = Math.round((localSubtotal + stripeFee) * 100) / 100;
+      console.log("🧮 Stripe Total (subtotal + stripeFee):", localTotal);
       console.log("🧮 Net 30 Total:", localTotal);
 
       const token = await auth.currentUser.getIdToken();
@@ -372,12 +403,14 @@ const Checkout = () => {
             <Typography variant="h5" gutterBottom>Order Summary</Typography>
             <Divider sx={{ my: 2 }} />
             <Typography variant="body1">Total Images: {totalImages}</Typography>
-            <Typography variant="body1">Cost per Square Inch: ${(Math.round(costPerInch * 100) / 100).toFixed(2)}</Typography>
+            <Typography variant="body1">
+              Cost per Square Inch: ${costPerInch.toFixed(2)}
+            </Typography>
             <Box sx={{ display: 'flex', justifyContent: 'center', my: 2 }}>
               <hr width="50%" />
             </Box>
             <Typography variant="h6" sx={{ mt: 2 }}>
-              Total Cost: ${(Math.round(state.totalCost * (chargeStripeFee ? 1.03 : 1) * 100) / 100).toFixed(2)}
+              Total Cost: ${(state.totalCost * (chargeStripeFee ? 1.03 : 1)).toFixed(2)}
             </Typography>
             {chargeStripeFee && (
               <Typography variant="caption" display="block" color="text.secondary">

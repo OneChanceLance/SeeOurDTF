@@ -6,7 +6,7 @@ import Footer from './components/Footer/Footer';
 import Introduction from './components/Introduction/Introduction';
 import ShareButtons from './components/SpeedDial/SpeedDial';
 import Banner from './components/Banner/Banner';
-import CustomerPortal from './/pages/CustomerPortal'; // Import the CustomerPortal component
+import CustomerPortal from './pages/CustomerPortal'; // Import the CustomerPortal component
 import Login from './pages/Login'; // Import the Login component
 import AdminOrders from './pages/AdminOrders'; // Import the AdminOrders component
 import CheckoutForm from './pages/Checkout';
