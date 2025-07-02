@@ -1,4 +1,5 @@
 import React from "react";
+import { DPI } from '../../config/dtfConfig';
 import { collection, addDoc } from "firebase/firestore";
 import { db } from "../../firebase"; // adjust the path if needed
 import {
@@ -38,8 +39,8 @@ export default function OrderDetails({
               const img = new window.Image();
               img.onload = () =>
                 resolve({
-                  widthIn: (img.width / 72).toFixed(2),
-                  heightIn: (img.height / 72).toFixed(2),
+                  widthIn: (img.width / DPI).toFixed(2),
+                  heightIn: (img.height / DPI).toFixed(2),
                 });
               img.onerror = () => resolve({ widthIn: "N/A", heightIn: "N/A" });
               img.src = src;

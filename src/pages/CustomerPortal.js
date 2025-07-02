@@ -57,6 +57,7 @@ function App() {
   return (
     <div style={{ padding: 20, maxWidth: "65rem",
       margin: '0 auto',
+
       alignItems: 'center',
       minHeight: "100vh",
       overflowY: "auto",
@@ -87,9 +88,6 @@ function App() {
             }} onClick={() => setShowRecentDialog(true)} style={{ marginTop: '1rem' }}>
               Recent
             </Button>
-            {images.length > 0 && (
-              <ArrangeButton onClick={() => arrangerRef.current?.arrange()} />
-            )}
           </div>
               <div style={{
               width: '300px',

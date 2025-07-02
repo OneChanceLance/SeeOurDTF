@@ -43,24 +43,24 @@ function Navbar() {
       position="static"
       color="transparent"
       elevation={0}
-      sx={{ marginTop: 0, scale: 1 }}
+      sx={{ marginTop: 0  }}
     >
       <Toolbar
         sx={{ justifyContent: "space-between", flexDirection: "column", my: 1 }}
       >
         <Box sx={{ display: "flex", alignItems: "center", marginBottom: 1 }}>
-          <img src={logo} alt="Logo" height="100" />
+          <img src={logo} alt="Logo" height="120" />
         </Box>
         <Box
           sx={{
             color: "#5A6872",
-            maxWidth: "60rem",
+            maxWidth: "80rem",
             width: "90%",
             borderBottom: "1.5px solid #5A6872",
             my: 0.5,
           }}
         />
-        <Box sx={{ display: "flex", gap: 10 }}>
+        <Box sx={{ display: "flex", gap: 15 }}>
           <Button
             component={Link}
             to="/"
@@ -69,6 +69,7 @@ function Navbar() {
               color: location.pathname === "/" ? "#94C940" : "#5A6872",
               fontFamily: "Anek Latin",
               fontWeight: "5px",
+              fontSize: "1.1rem",
               textTransform: "uppercase",
               "&:hover": { color: "#94C940" },
             }}
@@ -83,6 +84,7 @@ function Navbar() {
               color: location.pathname === "/dtf-sheet-builder" ? "#94C940" : "#5A6872",
               fontFamily: "Anek Latin",
               fontWeight: "5px",
+              fontSize: "1.1rem",
               textTransform: "uppercase",
               "&:hover": { color: "#94C940" },
             }}
@@ -97,6 +99,7 @@ function Navbar() {
               color: location.pathname === "/art-services" ? "#94C940" : "#5A6872",
               fontFamily: "Anek Latin",
               fontWeight: "5px",
+              fontSize: "1.1rem",
               textTransform: "uppercase",
               "&:hover": { color: "#94C940" },
             }}
@@ -111,6 +114,7 @@ function Navbar() {
               color: location.pathname === "/contact" ? "#94C940" : "#5A6872",
               fontFamily: "Anek Latin",
               fontWeight: "5px",
+              fontSize: "1.1rem",
               textTransform: "uppercase",
               "&:hover": { color: "#94C940" },
             }}
@@ -127,6 +131,7 @@ function Navbar() {
                 alignItems: "center",
                 gap: 1,
                 fontWeight: "normal",
+                fontSize: "1.1rem",
                 textTransform: "none",
                 color: location.pathname === "/admin" ? "#94C940" : "#5A6872",
                 "&:hover": { color: "#94C940" },
@@ -143,6 +148,7 @@ function Navbar() {
                 alignItems: "center",
                 gap: 1,
                 fontWeight: "normal",
+                fontSize: "1.1rem",
                 textTransform: "none",
                 color: location.pathname === "/login" ? "#94C940" : "#5A6872",
                 "&:hover": { color: "#94C940" },
@@ -160,6 +166,7 @@ function Navbar() {
                 alignItems: "center",
                 gap: 1,
                 fontWeight: "normal",
+                fontSize: "1.1rem",
                 textTransform: "none",
                 color: location.pathname === "/profile" ? "#94C940" : "#5A6872",
                 "&:hover": { color: "#94C940" },
@@ -172,7 +179,7 @@ function Navbar() {
                     : "https://cdn-icons-png.flaticon.com/512/6522/6522516.png"
                 }
                 alt="Profile"
-                sx={{ width: "1.8em", height: "1.8em" }}
+                sx={{ width: "2.2em", height: "2.2em" }}
               />
             </Button>
           )}
@@ -180,7 +187,7 @@ function Navbar() {
         </Box>
 
         <Box
-          sx={{ width: "90%", maxWidth: "60rem", borderBottom: "1.5px solid #5A6872", my: 0.5 }}
+          sx={{ width: "90%", maxWidth: "80rem", borderBottom: "1.5px solid #5A6872", my: 0.5 }}
         />
       </Toolbar>
     </AppBar>

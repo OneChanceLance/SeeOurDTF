@@ -77,10 +77,10 @@ const UserCard = ({ user: initialUser }) => {
               display="inline-block"
             >
               {user.role === 1
-                ? "Admin"
+                ? "ADMIN"
                 : user.role === 2
-                ? "Business"
-                : "Customer"}
+                ? "BUSINESS"
+                : "CUSTOMER"}
             </Box>
           </Box>
         </AccordionSummary>
