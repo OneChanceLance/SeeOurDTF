@@ -266,9 +266,12 @@ function Navbar() {
               sx={{
                 display: "flex",
                 flexDirection: "row",
-                gap: "7%",
+                gap: "10%",
                 justifyContent: "center",
-                width: "90%",
+                width: "80%",
+                     maxWidth: "80rem",
+                marginLeft: "20rem",
+                marginRight: "20rem",
               }}
             >
               <Button
