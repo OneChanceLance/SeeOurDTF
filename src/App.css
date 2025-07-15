@@ -1,20 +1,17 @@
 .App {
   display: flex;
   flex-direction: column;
-  background-color: rgb(255,255,255)	;
+  background-color: rgb(255, 255, 255);
   text-align: center;
   min-height: 100vh;
-}
-
-.App-content {
-  flex: 1;
+  overflow-x: hidden;
 }
 
 footer {
   bottom: 0;
   width: 100%;
   background-color: #282c34;
-  color: #5A6872;
+  color: #5a6872;
   text-align: center;
   padding: 1px;
 }
@@ -28,8 +25,6 @@ footer {
     animation: App-logo-spin infinite 20s linear;
   }
 }
-
-
 
 .App-header {
   position: relative;

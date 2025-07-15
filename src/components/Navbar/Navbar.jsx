@@ -12,11 +12,37 @@ import {
   Button,
   Avatar,
 } from "@mui/material";
-import { AccountCircle, Person4Rounded } from "@mui/icons-material";
+import { useTheme } from "@mui/material/styles";
+import IconButton from "@mui/material/IconButton";
+import Drawer from "@mui/material/Drawer";
+import List from "@mui/material/List";
+import ListItem from "@mui/material/ListItem";
+import ListItemText from "@mui/material/ListItemText";
+import useMediaQuery from "@mui/material/useMediaQuery";
+import { AccountCircle } from "@mui/icons-material";
+import MenuIcon from "@mui/icons-material/Menu";
+import CloseIcon from "@mui/icons-material/Close";
 
 function Navbar() {
   const [userRole, setUserRole] = useState(null);
   const [userEmail, setUserEmail] = useState(null);
+  const [userData, setUserData] = useState({});
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down("md"));
+
+  const handleDrawerToggle = () => {
+    setMobileOpen(!mobileOpen);
+  };
+
+  const navItems = [
+    { label: "Home", path: "/" },
+    { label: "DTF Sheet Builder", path: "/dtf-sheet-builder" },
+    { label: "Art Services", path: "/art-services" },
+    { label: "Contact", path: "/contact" },
+    { label: "Profile", path: "/profile" },
+  ];
+
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -26,6 +52,7 @@ function Navbar() {
         const userDoc = await getDoc(doc(db, "users", user.uid));
         if (userDoc.exists()) {
           const data = userDoc.data();
+          setUserData(data);
           setUserRole(data.role);
           setUserEmail(user.email);
         }
@@ -39,158 +66,356 @@ function Navbar() {
   }, []);
 
   return (
-    <AppBar
-      position="static"
-      color="transparent"
-      elevation={0}
-      sx={{ marginTop: 0  }}
-    >
-      <Toolbar
-        sx={{ justifyContent: "space-between", flexDirection: "column", my: 1 }}
+    <>
+      <AppBar
+        position="fixed"
+        color="transparent"
+        elevation={0}
+        sx={{ top: 0, width: "100%", zIndex: (theme) => theme.zIndex.appBar }}
       >
-        <Box sx={{ display: "flex", alignItems: "center", marginBottom: 1 }}>
-          <img src={logo} alt="Logo" height="120" />
-        </Box>
-        <Box
-          sx={{
-            color: "#5A6872",
-            maxWidth: "80rem",
-            width: "90%",
-            borderBottom: "1.5px solid #5A6872",
-            my: 0.5,
-          }}
-        />
-        <Box sx={{ display: "flex", gap: 15 }}>
-          <Button
-            component={Link}
-            to="/"
-            color="inherit"
+        {isMobile ? (
+          <Toolbar
             sx={{
-              color: location.pathname === "/" ? "#94C940" : "#5A6872",
-              fontFamily: "Anek Latin",
-              fontWeight: "5px",
-              fontSize: "1.1rem",
-              textTransform: "uppercase",
-              "&:hover": { color: "#94C940" },
-            }}
-          >
-            Home
-          </Button>
-          <Button
-            component={Link}
-            to="/dtf-sheet-builder"
-            color="#5A6872"
-            sx={{
-              color: location.pathname === "/dtf-sheet-builder" ? "#94C940" : "#5A6872",
-              fontFamily: "Anek Latin",
-              fontWeight: "5px",
-              fontSize: "1.1rem",
-              textTransform: "uppercase",
-              "&:hover": { color: "#94C940" },
-            }}
-          >
-            DTF Sheet Builder
-          </Button>
-          <Button
-            component={Link}
-            to="/art-services"
-            color="#5A6872"
-            sx={{
-              color: location.pathname === "/art-services" ? "#94C940" : "#5A6872",
-              fontFamily: "Anek Latin",
-              fontWeight: "5px",
-              fontSize: "1.1rem",
-              textTransform: "uppercase",
-              "&:hover": { color: "#94C940" },
-            }}
-          >
-            Art Services
-          </Button>
-          <Button
-            component={Link}
-            to="/contact"
-            color="#5A6872"
-            sx={{
-              color: location.pathname === "/contact" ? "#94C940" : "#5A6872",
-              fontFamily: "Anek Latin",
-              fontWeight: "5px",
-              fontSize: "1.1rem",
-              textTransform: "uppercase",
-              "&:hover": { color: "#94C940" },
-            }}
-          >
-            Contact
-          </Button>
-          {userRole === 1 ? (
-            <Button
-              component={Link}
-              to="/admin"
-              color="#5A6872"
-              sx={{
-                display: "flex",
-                alignItems: "center",
-                gap: 1,
-                fontWeight: "normal",
-                fontSize: "1.1rem",
-                textTransform: "none",
-                color: location.pathname === "/admin" ? "#94C940" : "#5A6872",
-                "&:hover": { color: "#94C940" },
-              }}>
-                ADMIN
-              </Button>
-          ) : null }
-          {!userEmail ? (
-            <Button
-              component={Link}
-              to="/login"
-              sx={{
-                display: "flex",
-                alignItems: "center",
-                gap: 1,
-                fontWeight: "normal",
-                fontSize: "1.1rem",
-                textTransform: "none",
-                color: location.pathname === "/login" ? "#94C940" : "#5A6872",
-                "&:hover": { color: "#94C940" },
-              }}
-            >
-              Login | Sign Up
-              <AccountCircle sx={{ width: "1em", height: "1em" }} />
-            </Button>
-          ) : (
-            <Button
-              component={Link}
-              to="/profile"
-              sx={{
-                display: "flex",
-                alignItems: "center",
-                gap: 1,
-                fontWeight: "normal",
-                fontSize: "1.1rem",
-                textTransform: "none",
-                color: location.pathname === "/profile" ? "#94C940" : "#5A6872",
-                "&:hover": { color: "#94C940" },
-              }}
-            >
-              <Avatar
-                src={
-                  userEmail === "jakemaragos@gmail.com"
-                    ? "https://avatars.githubusercontent.com/u/50344757?v=4"
-                    : "https://cdn-icons-png.flaticon.com/512/6522/6522516.png"
-                }
-                alt="Profile"
-                sx={{ width: "2.2em", height: "2.2em" }}
-              />
-            </Button>
-          )}
-          
-        </Box>
+              justifyContent: "space-between",
+              px: 0.5,
+              py: 1,
 
-        <Box
-          sx={{ width: "90%", maxWidth: "80rem", borderBottom: "1.5px solid #5A6872", my: 0.5 }}
-        />
-      </Toolbar>
-    </AppBar>
+              backgroundColor: "rgb(255,255,255)",
+            }}
+          >
+            <Box
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                flexWrap: "wrap",
+                width: "100%",
+                margin: "0 auto",
+                              marginTop: "0.5rem",
+                justifyContent: "space-between",
+              }}
+            >
+              <Button
+                onClick={handleDrawerToggle}
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 1,
+                  fontWeight: "normal",
+                  fontSize: "1.1rem",
+                  textTransform: "none",
+                  color: "#5A6872",
+                  marginLeft: "5px",
+                }}
+              >
+                {mobileOpen ? (
+                  <CloseIcon sx={{ height: "2em", width: "2em" }} />
+                ) : (
+                  <MenuIcon sx={{ height: "2em", width: "2em" }} />
+                )}
+              </Button>
+              <a href="/">
+                <img src={logo} alt="Logo" height="80" />
+              </a>
+              {!userEmail ? (
+                <Button
+                  component={Link}
+                  to="/login"
+                  sx={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 1,
+                    fontWeight: "normal",
+                    fontSize: "3rem",
+                    textTransform: "none",
+                    color:
+                      location.pathname === "/login" ? "#94C940" : "#5A6872",
+                    "&:hover": { color: "#94C940" },
+                  }}
+                >
+                  <AccountCircle sx={{ width: "2em", height: "2em" }} />
+                </Button>
+              ) : (
+                <Button
+                  component={Link}
+                  to="/profile"
+                  sx={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 1,
+                    fontWeight: "normal",
+                    fontSize: "1.1rem",
+                    textTransform: "none",
+                    color: "#5A6872",
+                    marginRight: "5px",
+                  }}
+                >
+                  <Avatar
+                    src={
+                      userData.profileImageURL ||
+                      "https://cdn-icons-png.flaticon.com/512/6522/6522516.png"
+                    }
+                    alt="Profile"
+                    sx={{ width: "50px", height: "50px" }}
+                  />
+                </Button>
+              )}
+            </Box>
+            <Drawer
+              anchor="left"
+              open={mobileOpen}
+              onClose={handleDrawerToggle}
+              ModalProps={{ keepMounted: true }}
+              PaperProps={{
+                sx: {
+                  marginTop: "6rem",
+                  height: "calc(100% - 5rem)",
+                  width: "100%",
+                  backgroundColor: "#5A6872",
+                  marginBottom: "2rem",
+                },
+              }}
+            >
+              <Box
+                onClick={handleDrawerToggle}
+                sx={{
+                  textAlign: "center",
+                  px: 2,
+                  height: "stretch",
+                  overflow: "hidden",
+                  marginBottom: "1rem",
+                }}
+              >
+                <List
+                  sx={{
+                    display: "flex",
+                    flexDirection: "column",
+                    justifyContent: "space-evenly",
+                    gap: "1%",
+                    height: "100%",
+                  }}
+                >
+                  {navItems.map((item) => (
+                    <ListItem
+                      key={item.path}
+                      component={Link}
+                      to={item.path}
+                      sx={{
+                        height: "10%",
+                        justifyContent: "center",
+                        border: "3px solid #94C940",
+                        borderRadius: "0.75rem",
+                        textAlign: "center",
+                        color: "#94C940",
+                        fontFamily: "Anek latin",
+                        textTransform: "uppercase",
+                        fontSize: "1.8rem",
+                      }}
+                    >
+                      {item.label}
+                    </ListItem>
+                  ))}
+                  {userRole === 1 ? (
+                    <ListItem
+                      key={"admin"}
+                      component={Link}
+                      to="/admin"
+                      sx={{
+                        height: "10%",
+                        justifyContent: "center",
+                        border: "3px solid #94C940",
+                        borderRadius: "0.75rem",
+                        textAlign: "center",
+                        color: "#94C940",
+                        fontFamily: "Anek latin",
+                        textTransform: "uppercase",
+                        fontSize: "1.8rem",
+                      }}
+                    >
+                      ADMIN
+                    </ListItem>
+                  ) : null}
+                </List>
+              </Box>
+            </Drawer>
+          </Toolbar>
+        ) : (
+          <Toolbar
+            sx={{
+              justifyContent: "space-between",
+              flexDirection: "column",
+              backgroundColor: "rgb(255,255,255)",
+            }}
+          >
+            <Box
+              sx={{ display: "flex", alignItems: "center", marginBottom: 1 }}
+            >
+              <a href="/">
+                <img src={logo} alt="Logo" height="120" />
+              </a>
+            </Box>
+            <Box
+              sx={{
+                color: "#5A6872",
+                maxWidth: "80rem",
+                width: "90%",
+                borderBottom: "1.5px solid #5A6872",
+                my: 0.5,
+              }}
+            />
+            <Box
+              sx={{
+                display: "flex",
+                flexDirection: "row",
+                gap: "7%",
+                justifyContent: "center",
+                width: "90%",
+              }}
+            >
+              <Button
+                component={Link}
+                to="/"
+                color="inherit"
+                sx={{
+                  color: location.pathname === "/" ? "#94C940" : "#5A6872",
+                  fontFamily: "Anek Latin",
+                  fontWeight: "5px",
+                  fontSize: "1.1rem",
+                  textTransform: "uppercase",
+                  "&:hover": { color: "#94C940" },
+                }}
+              >
+                Home
+              </Button>
+              <Button
+                component={Link}
+                to="/dtf-sheet-builder"
+                color="#5A6872"
+                sx={{
+                  color:
+                    location.pathname === "/dtf-sheet-builder"
+                      ? "#94C940"
+                      : "#5A6872",
+                  fontFamily: "Anek Latin",
+                  fontWeight: "5px",
+                  fontSize: "1.1rem",
+                  textTransform: "uppercase",
+                  "&:hover": { color: "#94C940" },
+                }}
+              >
+                DTF Sheet Builder
+              </Button>
+              <Button
+                component={Link}
+                to="/art-services"
+                color="#5A6872"
+                sx={{
+                  color:
+                    location.pathname === "/art-services"
+                      ? "#94C940"
+                      : "#5A6872",
+                  fontFamily: "Anek Latin",
+                  fontWeight: "5px",
+                  fontSize: "1.1rem",
+                  textTransform: "uppercase",
+                  "&:hover": { color: "#94C940" },
+                }}
+              >
+                Art Services
+              </Button>
+              <Button
+                component={Link}
+                to="/contact"
+                color="#5A6872"
+                sx={{
+                  color:
+                    location.pathname === "/contact" ? "#94C940" : "#5A6872",
+                  fontFamily: "Anek Latin",
+                  fontWeight: "5px",
+                  fontSize: "1.1rem",
+                  textTransform: "uppercase",
+                  "&:hover": { color: "#94C940" },
+                }}
+              >
+                Contact
+              </Button>
+              {userRole === 1 ? (
+                <Button
+                  component={Link}
+                  to="/admin"
+                  color="#5A6872"
+                  sx={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 1,
+                    fontWeight: "normal",
+                    fontSize: "1.1rem",
+                    textTransform: "none",
+                    color:
+                      location.pathname === "/admin" ? "#94C940" : "#5A6872",
+                    "&:hover": { color: "#94C940" },
+                  }}
+                >
+                  ADMIN
+                </Button>
+              ) : null}
+              {!userEmail ? (
+                <Button
+                  component={Link}
+                  to="/login"
+                  sx={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 1,
+                    fontWeight: "normal",
+                    fontSize: "1.1rem",
+                    textTransform: "none",
+                    color:
+                      location.pathname === "/login" ? "#94C940" : "#5A6872",
+                    "&:hover": { color: "#94C940" },
+                  }}
+                >
+                  Login | Sign Up
+                  <AccountCircle sx={{ width: "1em", height: "1em" }} />
+                </Button>
+              ) : (
+                <Button
+                  component={Link}
+                  to="/profile"
+                  sx={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 1,
+                    fontWeight: "normal",
+                    fontSize: "1.1rem",
+                    textTransform: "none",
+                    color:
+                      location.pathname === "/profile" ? "#94C940" : "#5A6872",
+                    "&:hover": { color: "#94C940" },
+                  }}
+                >
+                  <Avatar
+                    src={userData.profileImageURL || ""}
+                    alt="Profile"
+                    sx={{ width: "2.2em", height: "2.2em" }}
+                  />
+                </Button>
+              )}
+            </Box>
+            <Box
+              sx={{
+                width: "90%",
+                maxWidth: "80rem",
+                borderBottom: "1.5px solid #5A6872",
+                my: 0.5,
+              }}
+            />
+          </Toolbar>
+        )}
+      </AppBar>
+      {/* Spacer to push down content below fixed navbar */}
+      <Toolbar />
+      <Box sx={{ height: { xs: 60, sm: 64, md: 150 } }} />
+    </>
   );
 }
 
