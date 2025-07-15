@@ -11,6 +11,61 @@ import { onAuthStateChanged } from "firebase/auth";
 import RecentlyUploaded from '../components/dtf/RecentlyUploaded';
 import Button from '@mui/material/Button';
 
+// Replace with your actual video file path
+const SHEET_TUTORIAL_VIDEO = "/videos/tutorial.mp4";
+
+function VideoWithPlayOverlay() {
+  const videoRef = React.useRef(null);
+  const [playing, setPlaying] = React.useState(false);
+
+  const handlePlay = () => {
+    setPlaying(true);
+    videoRef.current && videoRef.current.play();
+  };
+
+  const handlePause = () => setPlaying(false);
+
+  return (
+    <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
+      <video
+        ref={videoRef}
+        width="100%"
+        height="100%"
+        style={{
+          width: '100%',
+          height: '100%',
+          objectFit: 'cover',
+          display: 'block',
+          borderRadius: 4,
+        }}
+        src={SHEET_TUTORIAL_VIDEO}
+        onPause={handlePause}
+        onEnded={handlePause}
+        controls={playing}
+        poster="/videos/sheet-builder-tutorial-thumb.jpg" // Optionally add a thumbnail image
+      />
+      {!playing && (
+        <div
+          onClick={handlePlay}
+          style={{
+            position: 'absolute',
+            top: 0, left: 0, right: 0, bottom: 0,
+            background: 'rgba(255,255,255,1)',
+            display: 'flex', justifyContent: 'center', alignItems: 'center',
+            cursor: 'pointer',
+            borderRadius: 4,
+            transition: 'background 0.2s'
+          }}
+        >
+          <span style={{ fontSize: '2.8rem', color: '#94C940', borderRadius: '50%', backgroundColor: 'transparent', boxShadow: '0 1px 6px #0001', padding: '0.4em 0.55em' }}>
+            ▶
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function App() {
   const [images, setImages] = useState([]);
   const [previewImages, setPreviewImages] = useState([]);
@@ -23,6 +78,8 @@ function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [showRecentDialog, setShowRecentDialog] = useState(false);
   const arrangerRef = useRef();
+
+
 
   const navigate = useNavigate();
 
@@ -55,24 +112,25 @@ function App() {
   }, []);
 
   return (
-    <div style={{ padding: 20, maxWidth: "65rem",
+    <div style={{
+      padding: 20, maxWidth: "65rem",
       margin: '0 auto',
-
       alignItems: 'center',
       minHeight: "100vh",
       overflowY: "auto",
-      justifyContent: 'center',}}>
+      justifyContent: 'center',
+    }}>
       {images.length === 0 ? (
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '2rem', flex: 1 }}>
-          <div style={{ display: 'flex', flexDirection:'column', flex: 1, justifyContent: 'center', alignItems: 'center'  }}>
+          <div style={{ display: 'flex', flexDirection: 'column', flex: 1, justifyContent: 'center', alignItems: 'center' }}>
             <h1>FILE MANAGER</h1>
             <UploadButton
               onUpload={(newImages) => {
                 setImages(prev => [...prev, ...newImages]);
-                }}
-              />
-                        <Button variant="contained" startIcon={<ClockIcon />} sx={{
-              mb:1,
+              }}
+            />
+            <Button variant="contained" startIcon={<ClockIcon />} sx={{
+              mb: 1,
               backgroundColor: '#94C940',
               color: 'white',
               borderRadius: '8px',
@@ -89,67 +147,61 @@ function App() {
               Recent
             </Button>
           </div>
-              <div style={{
-              width: '300px',
-              backgroundColor: '#eaf3d4',
-              padding: '1.5rem',
-              fontFamily: 'Anek Latin',
-              fontSize: '0.9rem',
-              color: '#333',
-              lineHeight: '1.5'
-              }}>
-              <h3 style={{ fontWeight: 'bold' }}>ART SPECIFICATIONS</h3>
-              <p style={{textAlign: 'left'}}>In order to ensure the highest quality print for transfers, please be sure to upload files meeting these requirements:</p>
-              <ul style={{ textAlign: 'left', listStyleType: 'square', paddingLeft: '1.5rem' }}>
-                <li>
-                  Acceptable File Types:
-                  <ul style={{ listStyleType: 'square', paddingLeft: '1.5rem' }}>
-                    <li>
-                      <strong style={{ color: '#5A6872' }}>.png files</strong> with a <strong style={{ color: '#5A6872' }}>transparent background</strong>
-                    </li>
-                  </ul>
-                </li>
-                <li>
-                  Recommended Image Resolution: <br />
-                  <ul style={{ listStyleType: 'square', paddingLeft: '1.5rem' }}>
-                    <li>
-                      <strong style={{ color: '#5A6872' }}>300 dpi</strong>. Any lower can result in a pixelated/fuzzy print quality.
-                      </li>
-                      <li>Note: most web files are a standard 72 dpi, which is far too low for print.</li>
-                    </ul>
-                </li>
-              </ul>
-              <p style={{ fontSize: '0.9rem', color: '#888' }}>
-                Have a .jpg file? Need a background removed?<br />
-                Visit our <a href="/art-services" style={{ color: '#5A6872' }}>Art Services</a> page.
-              </p>
-              <h4 style={{ marginTop: '1.5rem' }}>SHEET BUILDER TUTORIAL</h4>
-              <div style={{ width: '100%', paddingTop: '56.25%', position: 'relative', border: '2px solid #333' }}>
-                <div style={{
-                position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-                backgroundColor: '#fff',
-                display: 'flex', justifyContent: 'center', alignItems: 'center'
-                }}>
-                <span style={{ fontSize: '2rem', color: '#94C940' }}>▶</span>
-                </div>
-              </div>
-              </div>
+          <div style={{
+            width: '300px',
+            backgroundColor: '#eaf3d4',
+            padding: '1.5rem',
+            fontFamily: 'Anek Latin',
+            fontSize: '0.9rem',
+            color: '#333',
+            lineHeight: '1.5'
+          }}>
+            <h3 style={{ fontWeight: 'bold' }}>ART SPECIFICATIONS</h3>
+            <p style={{ textAlign: 'left' }}>In order to ensure the highest quality print for transfers, please be sure to upload files meeting these requirements:</p>
+            <ul style={{ textAlign: 'left', listStyleType: 'square', paddingLeft: '1.5rem' }}>
+              <li>
+                Acceptable File Types:
+                <ul style={{ listStyleType: 'square', paddingLeft: '1.5rem' }}>
+                  <li>
+                    <strong style={{ color: '#5A6872' }}>.png files</strong> with a <strong style={{ color: '#5A6872' }}>transparent background</strong>
+                  </li>
+                </ul>
+              </li>
+              <li>
+                Recommended Image Resolution: <br />
+                <ul style={{ listStyleType: 'square', paddingLeft: '1.5rem' }}>
+                  <li>
+                    <strong style={{ color: '#5A6872' }}>300 dpi</strong>. Any lower can result in a pixelated/fuzzy print quality.
+                  </li>
+                  <li>Note: most web files are a standard 72 dpi, which is far too low for print.</li>
+                </ul>
+              </li>
+            </ul>
+            <p style={{ fontSize: '0.9rem', color: '#888' }}>
+              Have a .jpg file? Need a background removed?<br />
+              Visit our <a href="/art-services" style={{ color: '#5A6872' }}>Art Services</a> page.
+            </p>
+            <h4 style={{ marginTop: '1.5rem' }}>SHEET BUILDER TUTORIAL</h4>
+            <div style={{ width: '100%', paddingTop: '56.25%', position: 'relative', border: '2px solid #333' }}>
+              <VideoWithPlayOverlay />
             </div>
-            ) : (
-            <div id="ImageSheetSection">
-              <ImageArranger
-                ref={arrangerRef}
-                images={images}
-                setImages={setImages}
-                onPreviewGenerated={({ previewImages, totalImages, totalCanvasArea, costPerInch, totalCost, pictures }) => {
-                console.log('onPreviewGenerated received pictures:', pictures);
-                setPreviewImages(previewImages);
-                setTotalImages(totalImages);
-                setSquareInches(totalCanvasArea);
-                setTotalCost(totalCost);
-                setPictures(pictures);
-              }}
-            />
+          </div>
+        </div>
+      ) : (
+        <div id="ImageSheetSection">
+          <ImageArranger
+            ref={arrangerRef}
+            images={images}
+            setImages={setImages}
+            onPreviewGenerated={({ previewImages, totalImages, totalCanvasArea, costPerInch, totalCost, pictures }) => {
+              console.log('onPreviewGenerated received pictures:', pictures);
+              setPreviewImages(previewImages);
+              setTotalImages(totalImages);
+              setSquareInches(totalCanvasArea);
+              setTotalCost(totalCost);
+              setPictures(pictures);
+            }}
+          />
           {previewImages.length > 0 && (
             <>
               <ProceedToCheckout

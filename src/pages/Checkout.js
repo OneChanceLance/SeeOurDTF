@@ -402,7 +402,7 @@ const Checkout = () => {
           <Paper elevation={3} sx={{ p: 3 }}>
             <Typography variant="h5" gutterBottom>Order Summary</Typography>
             <Divider sx={{ my: 2 }} />
-            <Typography variant="body1">Total Images: {totalImages}</Typography>
+            <Typography variant="body1">Total pictures: {pictures.reduce((acc, pic) => acc + (pic.quantity || 1), 0)}</Typography>
             <Typography variant="body1">
               Cost per Square Inch: ${costPerInch.toFixed(2)}
             </Typography>

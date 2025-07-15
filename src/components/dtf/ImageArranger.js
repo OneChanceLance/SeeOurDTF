@@ -492,14 +492,21 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
                 // Update maxWidth/maxHeight to match scaled preview
                 maxWidth: `${SHEET_WIDTH_IN * DPI * 0.15}px`,
                 maxHeight: `${SHEET_HEIGHT_IN * DPI * 0.15}px`,
-                background: "#fff",
-              }}
+    backgroundImage: `
+      linear-gradient(45deg, #ccc 21%, transparent 25%),
+      linear-gradient(-45deg, #ccc 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #ccc 75%),
+      linear-gradient(-45deg, transparent 75%, #ccc 75%)
+    `,
+  backgroundSize: "20px 20px",
+    backgroundPosition: "0 0, 0 10px, 10px -10px, -10px 0px",
+  }}
             >
               <canvas
                 ref={(el) => {
                   if (el && pageCanvases[currentPageIndex]) {
                     const srcCanvas = pageCanvases[currentPageIndex];
-                    const scale = 0.03;
+                    const scale = 0.04;
                     el.width = srcCanvas.width * scale;
                     el.height = srcCanvas.height * scale;
 

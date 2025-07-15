@@ -13,7 +13,7 @@ return (
             mb: 1,
             backgroundColor: "#94C940",
             color: "white",
-            borderRadius: "8px",
+     borderRadius: { xs: "13px", sm: "8px" },
             px: 2.5,
             py: 0.2,
             fontWeight: "1000",
