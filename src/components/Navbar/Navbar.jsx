@@ -91,7 +91,7 @@ function Navbar() {
                 width: "100%",
                 margin: "0 auto",
                               marginTop: "0.5rem",
-                justifyContent: "space-between",
+
               }}
             >
               <Button
@@ -266,8 +266,7 @@ function Navbar() {
               sx={{
                 display: "flex",
                 flexDirection: "row",
-                gap: "10%",
-                justifyContent: "center",
+                justifyContent: "space-between",
                 width: "80%",
                      maxWidth: "80rem",
                 marginLeft: "20rem",
