@@ -6,8 +6,14 @@ import { signInWithEmailAndPassword } from 'firebase/auth';
 import { auth } from '../firebase';
 import { Container, Typography, TextField, Button, Paper, Box, ratingClasses } from '@mui/material';
 import logo from '../components/images/sodtf logo dark stacked.png';
+import { useTheme } from "@mui/material/styles";
+import useMediaQuery from "@mui/material/useMediaQuery";
 
 function Signup() {
+
+    const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down("md"));
+
   const [form, setForm] = useState({
     email: '',
     password: '',

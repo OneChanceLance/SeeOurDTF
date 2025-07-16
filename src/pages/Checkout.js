@@ -1,15 +1,34 @@
-import { doc, getDoc, Timestamp } from 'firebase/firestore';
+import { doc, getDoc, Timestamp, updateDoc, increment, collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase';
 import React, { useState, useRef } from 'react';
 import { auth } from '../firebase';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Box, Typography, Paper, Divider, Button, CircularProgress, TextField } from '@mui/material';
+import { Box, Typography, Paper, Divider, Button, CircularProgress, TextField, Grid } from '@mui/material';
 import { Elements, useStripe, useElements, PaymentRequestButtonElement } from '@stripe/react-stripe-js';
 import { stripePromise } from '../stripe';
 
 import { changeDpiDataUrl } from 'changedpi';
 import { getStorage, ref, uploadString, getDownloadURL } from 'firebase/storage';
 
+/**
+ * @typedef {Object} Window
+ * @property {function(...any): void} gtag
+ */
+
+/**
+ * @type {function(...any): void}
+ */
+const gtag = window.gtag || function(){};
+
+
+// Error code to user-visible message mapping
+const ERROR_MESSAGES = {
+  PAYMENT_INTENT_FAILED: 'Payment could not be processed. Please try again or use a different card.',
+  NETWORK_ERROR: 'Network error occurred. Check your connection and try again.',
+  SESSION_UNAVAILABLE: 'Payment session unavailable. Please wait a moment and retry.',
+  ORDER_SUBMIT_FAILED: 'Failed to submit order. Please contact support.',
+  // add more codes as needed
+};
 
 const Checkout = () => {
   const { state } = useLocation(); // Grab the data sent through navigate
@@ -22,7 +41,7 @@ const Checkout = () => {
   } = state || {};
 
   const navigate = useNavigate();
-
+  
   const [costPerInch, setCostPerInch] = useState(incomingRate || 0.04);
   const [net30Approved, setNet30Approved] = useState(false);
   const [chargeStripeFee, setChargeStripeFee] = useState(true);
@@ -33,6 +52,10 @@ const Checkout = () => {
   const [showPreviews, setShowPreviews] = useState(false);
   const [discountPercent, setDiscountPercent] = useState(0);
   const [showSuccessOverlay, setShowSuccessOverlay] = useState(false);
+  // Error overlay state
+  const [showErrorOverlay, setShowErrorOverlay] = useState(false);
+  const [errorCode, setErrorCode] = useState('');
+  const [errorMessage, setErrorMessage] = useState('');
   const [paymentRequest, setPaymentRequest] = useState(null);
   const [paymentRequestSupported, setPaymentRequestSupported] = useState(false);
 
@@ -98,11 +121,27 @@ const Checkout = () => {
       const cardExpiry = elements.create('cardExpiry');
       const cardCvc = elements.create('cardCvc');
       const postalCode = elements.create('postalCode');
+      const expressCheckoutOptions = {
+        buttonType: {
+          applePay: 'buy',
+          googlePay: 'buy',
+          paypal: 'buynow',
+        }
+      }
+      const expressCheckoutElement = elements.create(
+  'expressCheckout',
+  expressCheckoutOptions
+)
+
+      const address = elements.create('address', {
+        mode: 'billing',
+      });
 
       cardNumber.mount('#card-number');
       cardExpiry.mount('#card-expiry');
       cardCvc.mount('#card-cvc');
       postalCode.mount('#card-zip');
+
     };
     mountCardElements();
   }, [stripe, elements]);
@@ -185,11 +224,12 @@ const Checkout = () => {
       // Use state.totalCost for pictureSubtotal
       const pictureSubtotal = state.totalCost || 0;
       console.log("💸 Subtotal before discount:", pictureSubtotal);
-      const localSubtotal = Math.round(pictureSubtotal * 100) / 100;
+      // Match invoice rounding: truncate unit totals, then always round up the stripe fee
+      const localSubtotal = Math.floor(pictureSubtotal * 100) / 100;
       console.log("🔻 Subtotal:", localSubtotal);
-      const stripeFee = chargeStripeFee ? Math.round(localSubtotal * 0.03 * 100) / 100 : 0;
+      const stripeFee     = chargeStripeFee ? Math.ceil(localSubtotal * 0.03 * 100) / 100 : 0;
       console.log("💳 Stripe fee included?", chargeStripeFee, "→ Stripe fee:", stripeFee);
-      const localTotal = Math.round((localSubtotal + stripeFee) * 100) / 100;
+      const localTotal    = Math.floor((localSubtotal + stripeFee) * 100) / 100;
       console.log("🧮 Stripe Total (subtotal + stripeFee):", localTotal);
       console.log("🧮 Net 30 Total:", localTotal);
 
@@ -220,6 +260,12 @@ const Checkout = () => {
       });
 
       if (!orderRes.ok) throw new Error('Failed to submit Net 30 order');
+      // Fire Google Analytics purchase event
+      gtag('event', 'purchase', {
+        transaction_id: orderPayload.invoiceNumber.toString(),
+        value: localTotal,
+        currency: 'USD',
+      });
       setShowSuccessOverlay(true);
       setLoading(false);
       return;
@@ -229,11 +275,12 @@ const Checkout = () => {
       // Use state.totalCost for pictureSubtotal
       const pictureSubtotal = state.totalCost;
       console.log("💸 Subtotal before discount:", pictureSubtotal);
-      const localSubtotal = Math.round(pictureSubtotal * 100) / 100;
+      // Match invoice rounding: truncate unit totals, then always round up the stripe fee
+      const localSubtotal = Math.floor(pictureSubtotal * 100) / 100;
       console.log("🔻 Subtotal:", localSubtotal);
-      const stripeFee = chargeStripeFee ? Math.round(localSubtotal * 0.03 * 100) / 100 : 0;
+      const stripeFee     = chargeStripeFee ? Math.ceil(localSubtotal * 0.03 * 100) / 100 : 0;
       console.log("💳 Stripe fee included?", chargeStripeFee, "→ Stripe fee:", stripeFee);
-      const localTotal = Math.round((localSubtotal + stripeFee) * 100) / 100;
+      const localTotal    = Math.floor((localSubtotal + stripeFee) * 100) / 100;
       console.log("🧮 Stripe Total (subtotal + stripeFee):", localTotal);
       console.log("💰 Calculated totals:", {
         subtotal: localSubtotal,
@@ -268,11 +315,12 @@ const Checkout = () => {
       });
 
       if (result.error) {
-        throw new Error(result.error.message || 'Payment confirmation failed');
+        const code = result.error.code || 'PAYMENT_INTENT_FAILED';
+        throw { code, message: result.error.message || 'Payment confirmation failed' };
       }
 
       if (result.paymentIntent.status !== 'succeeded') {
-        throw new Error('Payment not confirmed');
+        throw { code: 'PAYMENT_INTENT_FAILED', message: 'Payment not confirmed' };
       }
       console.log('Bearer token:', token);
       // Submit order
@@ -299,13 +347,21 @@ const Checkout = () => {
         },
         body: JSON.stringify(orderPayload)
       });
-      if (!orderRes.ok) throw new Error('Failed to submit order');
-
+      if (!orderRes.ok) throw { code: 'ORDER_SUBMIT_FAILED', message: 'Failed to submit order' };
+      // Fire Google Analytics purchase event
+      gtag('event', 'purchase', {
+        transaction_id: orderPayload.invoiceNumber,
+        value: localTotal,
+        currency: 'USD',
+      });
       setShowSuccessOverlay(true);
       navigate('/');
     } catch (err) {
       console.error('Error in checkout:', err);
-      alert(err.message || 'Payment/order error');
+      const code = err.code || 'ORDER_SUBMIT_FAILED';
+      setErrorCode(code);
+      setErrorMessage(ERROR_MESSAGES[code] || err.message || 'An unexpected error occurred.');
+      setShowErrorOverlay(true);
     } finally {
       setLoading(false);
     }
@@ -313,7 +369,10 @@ const Checkout = () => {
 
   // Overlay for loading
   return (
-    <>
+    <div style={{
+      height: 'stretch',
+    }}>
+
       {loading && (
         <Box sx={{
           position: 'fixed',
@@ -397,141 +456,281 @@ const Checkout = () => {
           </Box>
         </Box>
       )}
-      <Box sx={{ display: 'flex', gap: 4, flexWrap: 'wrap', p: 4 }}>
-        <Box sx={{ flex: 1, minWidth: 300 }}>
-          <Paper elevation={3} sx={{ p: 3 }}>
-            <Typography variant="h5" gutterBottom>Order Summary</Typography>
-            <Divider sx={{ my: 2 }} />
-            <Typography variant="body1">Total pictures: {pictures.reduce((acc, pic) => acc + (pic.quantity || 1), 0)}</Typography>
-            <Typography variant="body1">
-              Cost per Square Inch: ${costPerInch.toFixed(2)}
+      {showErrorOverlay && (
+        <Box sx={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          width: '100vw',
+          height: '100vh',
+          backgroundColor: 'rgba(0, 0, 0, 0.75)',
+          zIndex: 1301,
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+        }}>
+          <Box sx={{
+            backgroundColor: '#ffffff',
+            padding: '2.5rem 3rem',
+            borderRadius: '12px',
+            boxShadow: '0px 6px 30px rgba(0,0,0,0.4)',
+            maxWidth: '500px',
+            textAlign: 'center',
+            fontFamily: 'Anek Latin',
+            color: '#333',
+          }}>
+            <Typography variant="h4" sx={{ mb: 2, fontFamily: 'Anek Latin', color: '#D32F2F', fontWeight: 'bold' }}>
+              Error {errorCode}
             </Typography>
-            <Box sx={{ display: 'flex', justifyContent: 'center', my: 2 }}>
-              <hr width="50%" />
-            </Box>
-            <Typography variant="h6" sx={{ mt: 2 }}>
-              Total Cost: ${(state.totalCost * (chargeStripeFee ? 1.03 : 1)).toFixed(2)}
+            <Typography variant="body1" sx={{ fontFamily: 'Anek Latin', mb: 3, color: '#5A6872' }}>
+              {errorMessage}
             </Typography>
-            {chargeStripeFee && (
-              <Typography variant="caption" display="block" color="text.secondary">
-                Includes 3% Stripe processing fee
-              </Typography>
-            )}
-          
-
             <Button
-              variant="outlined"
-              onClick={() => setShowPreviews((prev) => !prev)}
-              sx={{ mt: 2 }}
+              variant="contained"
+              color="primary"
+              sx={{
+                backgroundColor: '#D32F2F',
+                color: 'white',
+                borderRadius: '8px',
+                px: 3,
+                py: 0,
+                fontWeight: '1000',
+                fontFamily: 'Anek Latin',
+                fontSize: '1.4rem',
+                textTransform: 'uppercase',
+                '&:hover': { backgroundColor: '#C62828' },
+              }}
+              onClick={() => {
+                setShowErrorOverlay(false);
+              }}
             >
-              {showPreviews ? "Hide Canvas" : "View Canvas"}
+              Close
             </Button>
-
-            {showPreviews && (
-              <Box sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', gap: 2 }}>
-                {canvasImages.length > 0 ? (
-                  canvasImages.map((img, index) => {
-                    const imageUrl = typeof img === 'string' ? img : img.url;
-                    return (
-                      <Box key={index} sx={{ width: 'calc(33.33% - 16px)', minWidth: 180 }}>
-                        <img
-                          src={imageUrl}
-                          alt={`Canvas Preview ${index + 1}`}
-                          style={{ width: '100%', height: 'auto', borderRadius: 4 }}
-                        />
-                      </Box>
-                    );
-                  })
-                ) : (
-                  <Typography variant="body2">No previews available</Typography>
-                )}
-              </Box>
-            )}
-          </Paper>
-        </Box>
-
-        {!net30Approved && (
-          <Box sx={{ flex: 1, minWidth: 300 }}>
-            <Paper elevation={3} sx={{ p: 3 }}>
-              <Typography variant="h5" gutterBottom>Payment Details</Typography>
-              {/* PaymentRequestButton for Apple Pay / Google Pay */}
-              {paymentRequestSupported && (
-                <Box sx={{ mt: 2 }}>
-                  <PaymentRequestButtonElement
-                    options={{
-                      paymentRequest,
-                      style: {
-                        paymentRequestButton: {
-                          type: 'default',
-                          theme: 'dark',
-                          height: '40px',
-                        },
-                      },
-                    }}
-                  />
-                </Box>
-              )}
-              <form onSubmit={handleSubmit}>
-                <TextField
-                  required
-                  fullWidth
-                  label="Name on Card"
-                  variant="outlined"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  sx={{ mb: 2 }}
-                />
-                <Box sx={{
-                  border: '2px solid #1976d2',
-                  borderRadius: 2,
-                  padding: 2,
-                  mt: 2,
-                  backgroundColor: '#f9f9f9'
-                }}>
-                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    <Box id="card-number" sx={{ border: '1px solid #ccc', borderRadius: 1, p: 1 }} />
-                    <Box sx={{ display: 'flex', gap: 1 }}>
-                      <Box id="card-expiry" sx={{ flex: 1, border: '1px solid #ccc', borderRadius: 1, p: 1 }} />
-                      <Box id="card-cvc" sx={{ flex: 1, border: '1px solid #ccc', borderRadius: 1, p: 1 }} />
-                    </Box>
-                    <Box id="card-zip" sx={{ border: '1px solid #ccc', borderRadius: 1, p: 1 }} />
-                  </Box>
-                </Box>
-                <Button
-                  variant="contained"
-                  color="secondary"
-                  type="submit"
-                  disabled={loading || !stripe || !elements}
-                  fullWidth
-                  sx={{ mt: 2 }}
-                >
-                  {loading ? <CircularProgress size={24} color="inherit" /> : 'Submit Payment'}
-                </Button>
-              </form>
-            </Paper>
           </Box>
-        )}
-      </Box>
-      {net30Approved && (
-        <Box sx={{ flex: 1, minWidth: 300 }}>
-          <Paper elevation={3} sx={{ p: 3 }}>
-            <Typography variant="h5" gutterBottom>Submit Order with Net30</Typography>
-            <form onSubmit={handleSubmit}>
-              <Button
-                variant="contained"
-                color="primary"
-                type="submit"
-                disabled={loading}
-                fullWidth
-                sx={{ mt: 2 }}
-              >
-                {loading ? <CircularProgress size={24} color="inherit" /> : 'Submit Order'}
-              </Button>
-            </form>
-          </Paper>
         </Box>
       )}
-    </>
+      <Box
+        sx={{
+          display: 'flex',
+          border: '4px solid #94C940',
+          flexDirection: 'column',
+          boxShadow: '0px 6px 30px rgba(0,0,0,0.2)',
+          backgroundColor: '#f4f4f4ff',
+          borderRadius: 3,
+          gap: 4,
+          flexWrap: 'wrap',
+
+
+          maxWidth: "60rem",
+          width: "70%",
+          height: 'max-content',
+          margin: '0 auto',
+          marginTop: '1rem',
+          color: '#5A6872',
+          fontFamily: 'Anek Latin',
+        }}>
+        <h1>Order Summary</h1>
+        <Divider sx={{ my: -4, color: '#5A6872' }} />
+        <Grid container spacing={2} sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+
+          <Box sx={{ flex: 1, minWidth: 300 }}>
+            <Box sx={{
+              p: 3,
+              flex: 1,               // let this grow to fill
+              display: 'flex',       // make it a flex column
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              fontSize: '1.3rem' // space the content & the button apart
+            }}>
+              <p>Total pictures: {pictures.reduce((acc, pic) => acc + (pic.quantity || 1), 0)}</p>
+              <p>
+                Cost per Square Inch: ${costPerInch.toFixed(2)}
+              </p>
+
+              {chargeStripeFee && (
+                <p>Stripe Fee: ${(state.totalCost * 0.03).toFixed(2)}</p>
+              )}
+
+              <Box>
+                <hr width="50%" />
+              </Box>
+              <Typography variant="h6">
+                Total Cost: ${(state.totalCost * (chargeStripeFee ? 1.03 : 1)).toFixed(2)}
+              </Typography>
+
+              <Box sx={{ mt: 5 /* optional gap */ }}>
+                <Button
+                  variant="contained"
+                  onClick={() => setShowPreviews((prev) => !prev)}
+                  sx={{
+                    mb: 1,
+                    mt: 2,
+                    backgroundColor: '#5A6872',
+                    color: 'white',
+                    borderRadius: '8px',
+                    px: 3,
+                    py: 0,
+                    fontWeight: '1000',
+                    fontFamily: 'Anek Latin',
+                    fontSize: '1.4rem',
+                    textTransform: 'uppercase',
+                    '&:hover': {
+                      backgroundColor: '#2e2e2eff',
+                    }
+                  }}
+                >
+                  {showPreviews ? "Hide Canvas" : "View Canvas"}
+                </Button>
+              </Box>
+
+              {showPreviews && (
+                <Box sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', gap: 2 }}>
+                  {canvasImages.length > 0 ? (
+                    canvasImages.map((img, index) => {
+                      const imageUrl = typeof img === 'string' ? img : img.url;
+                      return (
+                        <Box key={index} sx={{ width: 'calc(33.33% - 16px)', minWidth: 180 }}>
+                          <img
+                            src={imageUrl}
+                            alt={`Canvas Preview ${index + 1}`}
+                            style={{ width: '100%', height: 'auto', border: '1px dashed #23232346' }}
+                          />
+                        </Box>
+                      );
+                    })
+                  ) : (
+                    <Typography variant="body2">No previews available</Typography>
+                  )}
+                </Box>
+              )}
+            </Box>
+          </Box>
+          {!net30Approved && (
+            <Box sx={{ flex: 1, minWidth: 300 }}>
+              <Box sx={{ p: 3, backgroundColor: "transparent" }}>
+                <h2 color='#5A6872' style={{margin: '0 auto'}}>Enter Payment Info</h2>
+
+                <form onSubmit={handleSubmit} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <Box sx={{
+                    borderRadius: 2,
+                    padding: 2,
+                    mt: 1,
+                    backgroundColor: 'transparent'
+                    
+                  }}>
+                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mb: 2 }}>
+                      
+                      <Box id="card-number" sx={{ border: '2px solid #adb4baff', borderRadius: 2, p: 1, backgroundColor: 'white' }} />
+                      <TextField
+                        required
+                        placeholder="Name on Card"
+                        id='card-holder-name'
+                        variant="outlined"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+             
+                        sx={{
+                          mb: 2,
+                          height: '20px',
+                                     borderRadius: 2,
+                          '& .MuiOutlinedInput-root': { backgroundColor: 'white', height: '40px', color: '#000000', },
+                          '& .MuiInputBase-input': { padding: '5px 5px 5px 5px', borderRadius: 2, border: '2px solid #adb4baff', color: '#000000', fontFamily: 'Anek Latin', fontSize: '1em' },
+                          '& .MuiOutlinedInput-notchedOutline': { border: '#000000' },
+                        }}
+                      />
+                      <Box sx={{ display: 'flex', gap: 1 }}>
+                        <Box id="card-expiry" sx={{ flex: 1, border: '2px solid #adb4baff', borderRadius: 2, p: 1, backgroundColor: 'white' }} />
+                        <Box id="card-cvc" sx={{ flex: 1, border: '2px solid #adb4baff', borderRadius: 2, p: 1, backgroundColor: 'white' }} />
+                      </Box>
+                      <Box id="card-zip" sx={{ border: '2px solid #adb4baff', borderRadius: 2, p: 1, backgroundColor: 'white' }} />
+                    </Box>
+                  </Box>
+                  <Button
+                    fullWidth
+                    variant="contained"
+                    color="primary"
+                    type="submit"
+                    disabled={loading || !stripe || !elements}
+                    onClick={handleSubmit}
+                    sx={{
+                      backgroundColor: '#94C940',
+                      color: 'white',
+                      borderRadius: { xs: '13px', sm: '8px' },
+                      py: 0.5,
+                      fontWeight: 700,
+                      textTransform: 'uppercase',
+                      fontFamily: 'Anek Latin',
+                      fontSize: '1.45rem',
+                      '&:hover': { backgroundColor: '#94C940' },
+                    }}
+                  >
+                    {loading ? <CircularProgress size={24} color="inherit" /> : 'Submit Order'}
+                  </Button>
+                </form>
+              </Box>
+            </Box>
+          )}
+          {net30Approved && (
+            <Box
+              sx={{
+                flex: 1,
+                minWidth: 300,
+                minHeight: '20%',
+                display: 'flex',         // make outer box flex
+                flexDirection: 'column',
+              }}
+            >
+              <Box
+                component="form"
+                sx={{
+                  p: 3,
+                  flex: 1,               // let this grow to fill
+                  display: 'flex',       // make it a flex column
+                  flexDirection: 'column',
+                  justifyContent: 'space-between', // space the content & the button apart
+                }}
+              >
+                <Box>
+                  <Typography variant="h5" gutterBottom>
+                    Submit Order with Net30
+                  </Typography>
+                  <Box>
+                    You are approved for Net30, so you can submit your order without
+                    immediate payment. Your invoice will be retrievable via Freshbooks
+                    and attached to your account.
+                  </Box>
+                </Box>
+
+                {/* This Box wraps the button and sits at the bottom */}
+                <Box sx={{ mt: 2 /* optional gap */ }}>
+                  <Button
+                    fullWidth
+                    variant="contained"
+                    color="primary"
+                    type="submit"
+                    disabled={loading}
+                    onClick={handleSubmit}
+                    sx={{
+                      backgroundColor: '#94C940',
+                      color: 'white',
+                      borderRadius: { xs: '13px', sm: '8px' },
+                      py: 1,
+                      fontWeight: 700,
+                      textTransform: 'uppercase',
+                      fontFamily: 'Anek Latin',
+                      fontSize: '1.45rem',
+                      '&:hover': { backgroundColor: '#94C940' },
+                    }}
+                  >
+                    {loading ? <CircularProgress size={24} color="inherit" /> : 'Submit Order'}
+                  </Button>
+                </Box>
+              </Box>
+            </Box>
+          )}
+        </Grid>
+      </Box>
+    </div>
   );
 };
 

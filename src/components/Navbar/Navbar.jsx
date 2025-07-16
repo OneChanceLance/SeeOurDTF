@@ -79,7 +79,6 @@ function Navbar() {
               justifyContent: "space-between",
               px: 0.5,
               py: 1,
-
               backgroundColor: "rgb(255,255,255)",
             }}
           >
@@ -88,6 +87,7 @@ function Navbar() {
                 display: "flex",
                 alignItems: "center",
                 flexWrap: "wrap",
+                justifyContent: "space-between",
                 width: "100%",
                 margin: "0 auto",
                               marginTop: "0.5rem",
