@@ -123,6 +123,7 @@ const generateUniqueId = async () => {
   const snapshot = await db.collection("orders").listDocuments();
   const usedIds = new Set(snapshot.map((doc) => doc.id));
   while (exists) {
+
     id = Math.floor(10000000 + Math.random() * 90000000).toString();
     exists = usedIds.has(id);
   }
@@ -160,6 +161,7 @@ const generateUniqueId = async () => {
         
 
         let fbClientId, clientEmail, freshbooksToken;
+
 
         try {
           const tokenDoc = await db.collection("tokens").doc("freshbooks").get();
@@ -205,7 +207,8 @@ const generateUniqueId = async () => {
               pictures,
               invoiceNumber,
               customerId: fbClientId,
-              rate
+              rate,
+
             });
             // Removed previous createAndSendInvoice call to avoid duplication.
             console.log("✅ FreshBooks invoice created successfully");
