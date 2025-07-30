@@ -4,6 +4,45 @@ const { defineSecret } = require("firebase-functions/params");
 const { getStorage } = require("firebase-admin/storage");
 const { getFirestore } = require("firebase-admin/firestore");
 
+const FRESHBOOKS_ACCOUNT_ID = defineSecret("FRESHBOOKS_ACCOUNT_ID");
+
+async function getFreshBooksAuth() {
+  const db = getFirestore();
+  let freshbooksToken;
+
+  try {
+    const tokenDoc = await db.collection("tokens").doc("freshbooks").get();
+    const tokenData = tokenDoc.data();
+
+    if (!tokenDoc.exists || !tokenData?.access_token) {
+      console.warn("⚠️ No valid FreshBooks token found. Attempting refresh...");
+      try {
+        const { refreshToken } = require("../refreshToken");
+        await refreshToken.run();
+        const refreshedDoc = await db.collection("tokens").doc("freshbooks").get();
+        const refreshedData = refreshedDoc.data();
+        if (!refreshedDoc.exists || !refreshedData?.access_token) {
+          throw new Error("Token refresh failed, still no valid token.");
+        }
+        freshbooksToken = refreshedData.access_token;
+      } catch (refreshError) {
+        console.error("❌ Failed to refresh FreshBooks token:", refreshError.stack || refreshError);
+        throw refreshError;
+      }
+    } else {
+      freshbooksToken = tokenData.access_token;
+    }
+  } catch (err) {
+    console.error("❌ Failed to load FreshBooks token from Firestore:", err.stack || err);
+    throw err;
+  }
+
+  return {
+    freshbooksToken,
+    freshbooksAccountId: FRESHBOOKS_ACCOUNT_ID.value(),
+  };
+}
+
 async function createAndSendInvoice({
   pictures,
   invoiceNumber,
@@ -19,7 +58,6 @@ async function createAndSendInvoice({
   if (!customerId) {
     throw new Error("customerId is required to create an invoice.");
   }
-
   const db = getFirestore();
   const userDoc = await db.collection("users").doc(userId).get();
   const stripeFeeEnabled = userDoc.exists && userDoc.data().stripeFee === true;
@@ -75,7 +113,7 @@ async function createAndSendInvoice({
   };
   console.log("📤 Creating FreshBooks invoice with:", body);
 
-  
+
   // Create invoice
   const createUrl = `https://api.freshbooks.com/accounting/account/${freshbooksAccountId}/invoices/invoices`;
   const createRes = await fetch(createUrl, {
@@ -95,7 +133,7 @@ async function createAndSendInvoice({
         createData.response.errors
       )}`
     );
-  } 
+  }
 
   const invoiceId = createData.response?.result?.invoice?.id;
   if (!invoiceId) {
@@ -174,7 +212,7 @@ async function createAndSendInvoice({
 
   // Only mark as sent if payment was Stripe
   console.log(`📤 Sending invoice ID: ${invoiceId}`);
-  
+
 
   const pdfUrl = publicPdfUrl;
   console.log("✅ Invoice created:", invoiceId);
@@ -182,4 +220,4 @@ async function createAndSendInvoice({
   return { invoiceId, pdfUrl };
 }
 
-module.exports = { createAndSendInvoice };
+module.exports = { createAndSendInvoice, getFreshBooksAuth };

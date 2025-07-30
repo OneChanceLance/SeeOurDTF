@@ -1,7 +1,7 @@
 // Signup.js
 import axios from 'axios';
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import { auth } from '../firebase';
 import { Container, Typography, TextField, Button, Paper, Box, ratingClasses } from '@mui/material';
@@ -23,6 +23,8 @@ function Signup() {
   });
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnUrl = new URLSearchParams(location.search).get('returnUrl');
 
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
@@ -46,10 +48,21 @@ function Signup() {
         const token = await userCredential.user.getIdToken();
         localStorage.setItem('token', token);
         setLoading(false);
-        navigate('/');
+        const destination = returnUrl || '/';
+        if (destination.startsWith('http')) {
+          window.location.href = destination;
+          return;
+        }
+        navigate(destination);
       } else {
         console.error('Account creation failed:', response.data.message);
         setLoading(false);
+        const destination = returnUrl || '/';
+        if (destination.startsWith('http')) {
+          window.location.href = destination;
+          return;
+        }
+        navigate(destination);
       }
     } catch (err) {
       console.error('Error submitting signup form:', err.message);

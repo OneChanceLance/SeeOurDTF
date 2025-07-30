@@ -40,12 +40,12 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
     }));
   };
 
-    useEffect(() => {
-      if (resetSelectedOrder) {
-        setActiveOrder(false);
-      }
-    }, [resetSelectedOrder]);
-  
+  useEffect(() => {
+    if (resetSelectedOrder) {
+      setActiveOrder(false);
+    }
+  }, [resetSelectedOrder]);
+
   const handleDownloadAll = async (order) => {
     const zip = new JSZip();
     const customerId = order.customerId;
@@ -137,7 +137,7 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
   };
 
   return (
-    <Box sx={{ position: 'relative',}}>
+    <Box sx={{ position: 'relative', }}>
       <Box sx={{ display: 'flex', transition: 'transform 0.5s ease' }}>
         {/* Order list */}
         <Box
@@ -253,7 +253,7 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
               customerData={userDetails[activeOrder.customerId]}
             />
           ) : (
-            <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "300px", width: "100%" }}>
+            <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "300px", width: "auto" }}>
               <CircularProgress sx={{ color: "#94C940" }} />
             </Box>
           )

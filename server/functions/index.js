@@ -18,6 +18,8 @@ const { execSync } = require("child_process");
 
 const FRESHBOOKS_CLIENT_SECRET = defineSecret("FRESHBOOKS_CLIENT_SECRET");
 const FRESHBOOKS_REFRESH_TOKEN = defineSecret("FRESHBOOKS_REFRESH_TOKEN");
+const FRESHBOOKS_ACCOUNT_ID = defineSecret("FRESHBOOKS_ACCOUNT_ID");
+
 exports.createPaymentIntent = onRequest({ secrets: [STRIPE_SECRET_KEY] }, async (req, res) => {
   console.log("🔁 Incoming request:", req.method);
 
@@ -70,3 +72,44 @@ exports.createPaymentIntent = onRequest({ secrets: [STRIPE_SECRET_KEY] }, async 
     res.status(500).json({ error: "Failed to create payment intent" });
   }
 });
+
+const functions = require("firebase-functions");
+const { createAndSendInvoice } = require("./utils/invoiceCreation");
+
+const { onCall } = require("firebase-functions/v2/https");
+
+exports.createConsolidatedInvoice = onCall(
+  { secrets: [FRESHBOOKS_ACCOUNT_ID] },
+  async (data, context) => {
+    let freshbooksToken;
+    try {
+      const tokenDoc = await db.collection("tokens").doc("freshbooks").get();
+      const tokenData = tokenDoc.data();
+
+      if (!tokenDoc.exists || !tokenData?.access_token) {
+        console.warn("⚠️ No valid FreshBooks token found. Attempting refresh...");
+        const { refreshToken } = require("./refreshToken");
+        await refreshToken.run();
+        const refreshedDoc = await db.collection("tokens").doc("freshbooks").get();
+        const refreshedData = refreshedDoc.data();
+        if (!refreshedDoc.exists || !refreshedData?.access_token) {
+          throw new Error("Token refresh failed, still no valid token.");
+        }
+        freshbooksToken = refreshedData.access_token;
+      } else {
+        freshbooksToken = tokenData.access_token;
+      }
+    } catch (err) {
+      console.error("❌ Failed to load FreshBooks token:", err.stack || err);
+      return;
+    }
+
+    const freshbooksAccountId = FRESHBOOKS_ACCOUNT_ID.value();
+
+    return await createAndSendInvoice({
+      ...data.data,
+      freshbooksToken,
+      freshbooksAccountId
+    });
+  }
+);

@@ -57,8 +57,8 @@ export default function ImagesPanel() {
           try {
             const userSnap = await getDoc(doc(db, 'users', data.customerId));
             if (userSnap.exists()) {
-                const userData = userSnap.data();
-                customerName = userData.freshbooksClientId?.organization
+              const userData = userSnap.data();
+              customerName = userData.freshbooksClientId?.organization
                 ? userData.freshbooksClientId.organization
                 : `${userData.firstName || ''} ${userData.lastName || ''}`.trim();
             }
@@ -120,35 +120,35 @@ export default function ImagesPanel() {
     setSelectedOrder(null);
   };
 
-const handleStatusChange = async (eventOrId, maybeStatus) => {
-  let orderId, newStatus;
+  const handleStatusChange = async (eventOrId, maybeStatus) => {
+    let orderId, newStatus;
 
-  if (typeof eventOrId === 'object' && eventOrId.target) {
-    // Called from <Select onChange>
-    newStatus = eventOrId.target.value;
-    orderId = selectedOrder.id;
-  } else {
-    // Called from a manual call like handleStatusChange(id, "Due")
-    orderId = eventOrId;
-    newStatus = maybeStatus;
-  }
+    if (typeof eventOrId === 'object' && eventOrId.target) {
+      // Called from <Select onChange>
+      newStatus = eventOrId.target.value;
+      orderId = selectedOrder.id;
+    } else {
+      // Called from a manual call like handleStatusChange(id, "Due")
+      orderId = eventOrId;
+      newStatus = maybeStatus;
+    }
 
-  if (!newStatus || !orderId) return;
+    if (!newStatus || !orderId) return;
 
-  try {
-    const orderRef = doc(db, 'artOrders', orderId);
-    await updateDoc(orderRef, { status: newStatus });
+    try {
+      const orderRef = doc(db, 'artOrders', orderId);
+      await updateDoc(orderRef, { status: newStatus });
 
-    setSelectedOrder(prev => ({ ...prev, status: newStatus }));
-    setArtOrders(prev =>
-      prev.map(order =>
-        order.id === orderId ? { ...order, status: newStatus } : order
-      )
-    );
-  } catch (error) {
-    console.error('Error updating status:', error);
-  }
-};
+      setSelectedOrder(prev => ({ ...prev, status: newStatus }));
+      setArtOrders(prev =>
+        prev.map(order =>
+          order.id === orderId ? { ...order, status: newStatus } : order
+        )
+      );
+    } catch (error) {
+      console.error('Error updating status:', error);
+    }
+  };
 
   return (
     <Box
@@ -299,15 +299,15 @@ const handleStatusChange = async (eventOrId, maybeStatus) => {
           </DialogContent>
         </Dialog>
         {selectedOrder && (
-  <OrderDetails
-    selectedOrder={selectedOrder}
-    setSelectedOrder={setSelectedOrder}
-    handleCloseDetails={handleCloseDetails}
-    handleStatusChange={handleStatusChange}
-    db={db}
-    customerData={customerData}
-  />
-)}
+          <OrderDetails
+            selectedOrder={selectedOrder}
+            setSelectedOrder={setSelectedOrder}
+            handleCloseDetails={handleCloseDetails}
+            handleStatusChange={handleStatusChange}
+            db={db}
+            customerData={customerData}
+          />
+        )}
       </Box>
     </Box>
   );

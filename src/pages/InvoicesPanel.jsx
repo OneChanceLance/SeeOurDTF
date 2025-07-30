@@ -1,0 +1,537 @@
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  orderBy,
+  query,
+} from "firebase/firestore";
+import React, { useEffect, useState } from "react";
+import { updateDoc, arrayRemove, serverTimestamp } from "firebase/firestore";
+import { db } from "../firebase";
+import "./InvoicesPanel.scss";
+import { CircularProgress, Divider, Pagination } from "@mui/material";
+import { getFunctions, httpsCallable } from "firebase/functions";
+import { functions } from "../firebase"; // Adjust if your firebase export is different
+
+const InvoicesPanel = ({ users, stackedOrders, orders }) => {
+  const [searchTerm, setSearchTerm] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [checkedOrders, setCheckedOrders] = useState([]);
+  const [selectedOrder, setSelectedOrder] = useState("");
+  const [sortOption, setSortOption] = useState("");
+  const [sortDirection, setSortDirection] = useState("asc");
+  const [isCreatingInvoice, setIsCreatingInvoice] = useState(false);
+  const usersPerPage = 10;
+
+  console.log("📦 Orders prop received in InvoicesPanel:", orders);
+
+  // Build enriched stackedOrders using orders prop
+  const enrichedStackedOrders = React.useMemo(() => {
+    if (!Array.isArray(stackedOrders) || !Array.isArray(orders)) return [];
+
+    return stackedOrders.map((stack) => {
+      // Ensure we have an orders array inside the stack
+      const orderIds = Array.isArray(stack.orders) ? stack.orders : [];
+      // Find matching orders in the orders prop
+      const matchingOrders = orderIds
+        .map((id) => orders.find((ord) => ord.id === id))
+        .filter(Boolean);
+
+      // Calculate total cost from matching orders
+      const totalCost = matchingOrders.reduce((sum, order) => {
+        const val = parseFloat(order?.total || 0);
+        return sum + (isNaN(val) ? 0 : val);
+      }, 0);
+
+      return {
+        ...stack,
+        lastCleared: stack.lastCleared || null,
+        matchingOrders,
+        totalCost,
+      };
+    });
+  }, [stackedOrders, orders]);
+
+  const handleCreateInvoice = async () => {
+    const selectedStack = enrichedStackedOrders.find(
+      (o) => o.id === selectedOrder
+    );
+    if (!selectedStack) return;
+
+    const checkedOrderObjs = selectedStack.matchingOrders.filter((ord) =>
+      checkedOrders.includes(ord.id)
+    );
+    if (checkedOrderObjs.length === 0) {
+      alert("Please select at least one order.");
+      return;
+    }
+
+    const pictures = checkedOrderObjs.flatMap((ord) => ord.pictures);
+    const matchingUser = users.find((u) => u.id === selectedStack.id);
+    const customerId =
+      matchingUser?.freshbooksClientId?.id ||
+      matchingUser?.freshbooksClientId ||
+      null;
+
+    if (!customerId) {
+      console.error("❌ No FreshBooks customer ID for:", matchingUser);
+      alert(
+        "This customer does not have a FreshBooks client ID. Cannot create invoice."
+      );
+      return;
+    }
+
+    setIsCreatingInvoice(true); // start loading
+    try {
+      const createInvoiceFn = httpsCallable(
+        getFunctions(),
+        "createConsolidatedInvoice"
+      );
+      const payload = {
+        pictures,
+        invoiceNumber: undefined,
+        poNumber: "",
+        emailRecipients: [], // optionally fill
+        customerId,
+        userId: matchingUser?.id,
+        rate: matchingUser?.rate ?? 0,
+        paymentType: "Net 30", // or dynamically set
+      };
+
+      const result = await createInvoiceFn(payload);
+
+      console.log("✅ Invoice created:", result.data);
+      alert(`Invoice created! ID: ${result.data.invoiceId}`);
+      try {
+        // Firestore reference to this stackedOrders doc
+        const stackedOrderRef = doc(db, "stackedOrders", selectedStack.id);
+
+        // Remove each selected order ID from the orders array
+        for (const id of checkedOrders) {
+          await updateDoc(stackedOrderRef, {
+            orders: arrayRemove(id),
+          });
+        }
+
+        // Update lastCleared to now
+        await updateDoc(stackedOrderRef, {
+          lastCleared: serverTimestamp(),
+        });
+
+        console.log("✅ Removed selected orders & updated lastCleared.");
+      } catch (updateError) {
+        console.error("❌ Failed to update stackedOrders:", updateError);
+      }
+      setCheckedOrders([]);
+      setSelectedOrder("");
+    } catch (error) {
+      console.error("❌ Error creating invoice:", error);
+      alert("Failed to create invoice. See console for details.");
+    } finally {
+      setIsCreatingInvoice(false); // stop loading
+    }
+  };
+
+  return (
+    <div
+      className="glass-text"
+      style={{ fontFamily: "Anek Latin", color: "#5A6872" }}
+    >
+      {selectedOrder && (
+        <>
+          <div
+            className="overlay-backdrop"
+            onClick={() => {
+              setSelectedOrder("");
+              setCheckedOrders([]); // clears selected orders when closing overlay
+            }}
+          />
+          <div className="order">
+            <span className="name">Build Consolidated Invoice</span>
+            <Divider />
+            <div className="content">
+              {(() => {
+                const selectedStack = enrichedStackedOrders.find(
+                  (o) => o.id === selectedOrder
+                );
+                if (
+                  !selectedStack ||
+                  selectedStack.matchingOrders.length === 0
+                ) {
+                  return (
+                    <span
+                      style={{
+                        width: "100%",
+                        margin: "0 auto",
+                      }}
+                    >
+                      No available orders to combine.
+                    </span>
+                  );
+                }
+                return (
+                  <div className="options">
+                    <span>
+                      Uninvoiced Orders: {selectedStack.matchingOrders.length}
+                    </span>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "center",
+                      }}
+                    >
+                      {(() => {
+                        const selectedStack = enrichedStackedOrders.find(
+                          (o) => o.id === selectedOrder
+                        );
+                        const allOrderIds =
+                          selectedStack?.matchingOrders?.map((ord) => ord.id) ||
+                          [];
+                        const allSelected =
+                          allOrderIds.length > 0 &&
+                          allOrderIds.every((id) => checkedOrders.includes(id));
+                        return (
+                          <button
+                            id="selectAll"
+                            onClick={() => {
+                              if (!selectedStack) return;
+                              if (allSelected) {
+                                // unselect all
+                                setCheckedOrders((prev) =>
+                                  prev.filter((id) => !allOrderIds.includes(id))
+                                );
+                              } else {
+                                // select all
+                                setCheckedOrders((prev) =>
+                                  Array.from(new Set([...prev, ...allOrderIds]))
+                                );
+                              }
+                            }}
+                          >
+                            {allSelected
+                              ? "Deselect All Orders"
+                              : "Select All Orders"}
+                          </button>
+                        );
+                      })()}
+                    </div>
+
+                    {selectedStack.matchingOrders.map((ord) => {
+                      const isSelected = checkedOrders.includes(ord.id);
+                      return (
+                        <div
+                          className={`option ${isSelected ? "selected" : ""}`}
+                          key={ord.id}
+                          onClick={() => {
+                            setCheckedOrders((prev) => {
+                              const newSelection = isSelected
+                                ? prev.filter((id) => id !== ord.id)
+                                : [...prev, ord.id];
+
+                              console.log(
+                                "📦 Currently selected orders:",
+                                newSelection
+                              );
+                              return newSelection;
+                            });
+                          }}
+                        >
+                          <span id="orderId">Order ID: {ord.id}</span>
+                          <div className="footer">
+                            <span id="total">
+                              Total: ${parseFloat(ord.total || 0).toFixed(2)}
+                            </span>
+                            <span id="pictures">
+                              Pictures: {ord.pictures.length}{" "}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+              <div className="options lineItems">
+                {(() => {
+                  const selectedStack = enrichedStackedOrders.find(
+                    (o) => o.id === selectedOrder
+                  );
+                  if (!selectedStack) return null;
+                  const checkedOrderObjs = selectedStack.matchingOrders.filter(
+                    (ord) => checkedOrders.includes(ord.id)
+                  );
+                  if (checkedOrderObjs.length === 0) {
+                    return <span>No orders selected.</span>;
+                  }
+                  return (
+                    <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+                      {checkedOrderObjs.map((ord) => (
+                        <li
+                          key={ord.id}
+                          style={{
+                            padding: "0.5rem 0",
+                            borderBottom: "1px solid rgba(0,0,0,0.1)",
+                          }}
+                        >
+                          <div
+                            style={{
+                              fontWeight: "500",
+                            }}
+                          >
+                            <span>Order ID:</span> {ord.id}
+                          </div>
+                          <div
+                            style={{
+                              fontWeight: "500",
+                            }}
+                          >
+                            <span>Total:</span> $
+                            {parseFloat(ord.total || 0).toFixed(2)}
+                          </div>
+                          {/* Pictures listing */}
+                          <div
+                            style={{ display: "flex", flexDirection: "column" }}
+                          >
+                            {Array.isArray(ord.pictures) &&
+                              ord.pictures.map((pic, idx) => {
+                                const matchingUser = users.find(
+                                  (u) => u.id === selectedStack.id
+                                );
+                                const rate =
+                                  matchingUser?.rate ?? pic.rate ?? 0;
+                                const totalLine = (() => {
+                                  let widthHeight =
+                                    parseFloat(pic.widthIn) *
+                                    parseFloat(pic.heightIn);
+                                  widthHeight =
+                                    Math.round(widthHeight * 100) / 100; // round after multiplying width × height
+
+                                  let rateTotal =
+                                    widthHeight * parseFloat(rate);
+                                  rateTotal = Math.round(rateTotal * 100) / 100; // round after multiplying by rate
+
+                                  let quantityTotal =
+                                    rateTotal * parseFloat(pic.quantity);
+                                  quantityTotal =
+                                    Math.round(quantityTotal * 100) / 100; // round after multiplying by quantity
+
+                                  return quantityTotal.toFixed(2);
+                                })();
+                                return (
+                                  <div className="line" key={idx}>
+                                    <span className="text">
+                                      {pic.quantity} {pic.name} {pic.widthIn}x
+                                      {pic.heightIn} @ ${rate} per square inch
+                                    </span>
+                                    <span className="total">${totalLine}</span>
+                                  </div>
+                                );
+                              })}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  );
+                })()}
+              </div>
+            </div>
+            <div className="controls">
+              <button
+                id="createInvoice"
+                onClick={handleCreateInvoice}
+                disabled={isCreatingInvoice}
+              >
+                {isCreatingInvoice ? (
+                  <>
+                    <CircularProgress
+                      size={16}
+                      style={{ marginRight: "6px" }}
+                    />
+                    Creating...
+                  </>
+                ) : (
+                  "Create Invoice"
+                )}
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+      <div className="recent-orders">
+        {[...enrichedStackedOrders]
+          .sort((a, b) => {
+            const aTime = a.lastCleared?.seconds || 0;
+            const bTime = b.lastCleared?.seconds || 0;
+            return aTime - bTime; // oldest first
+          })
+          .slice(0, 4)
+          .map((order) => (
+            <div
+              key={order.id}
+              className="glass-panel recent"
+              onClick={() => setSelectedOrder(order.id)}
+            >
+              <span id="date">
+                Last Generated:{" "}
+                {order.lastCleared?.toDate?.()?.toLocaleDateString() || "N/A"}
+              </span>
+              <span className="name">{order.customerName}</span>
+              <div id="cardFooter">
+                <span id="count">
+                  Pending: {Object.keys(order.orders || {}).length}
+                </span>
+                <span id="cost">${order.totalCost.toFixed(2)}</span>
+              </div>
+            </div>
+          ))}
+      </div>
+      <div id="user-list" className="recent-orders list">
+        <div className="searchHeader">
+          <input
+            className="search"
+            label="Search"
+            placeholder="Search"
+            value={searchTerm}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              setCurrentPage(1);
+            }}
+          />
+          <select
+            className="search"
+            value={sortOption}
+            onChange={(e) => {
+              setSortOption(e.target.value);
+              setSortDirection("asc");
+            }}
+          >
+            <option value="">Sort by...</option>
+            <option value="firstName">Alphabetical (First Name)</option>
+            <option value="lastName">Alphabetical (Last Name)</option>
+            <option value="lastGenerated">Last Generated</option>
+          </select>
+          {sortOption && (
+            <select
+              className="search second-filter"
+              value={sortDirection}
+              onChange={(e) => setSortDirection(e.target.value)}
+            >
+              {sortOption === "lastGenerated" ? (
+                <>
+                  <option value="desc">Newest</option>
+                  <option value="asc">Oldest</option>
+                </>
+              ) : (
+                <>
+                  <option value="asc">Ascending</option>
+                  <option value="desc">Descending</option>
+                </>
+              )}
+            </select>
+          )}
+        </div>
+        <Divider
+          sx={{
+            marginBottom: "0.5rem",
+          }}
+        />
+        {(() => {
+          // Filter users: only Net30 approved and by search term
+          const filteredUsers = users
+            .filter((user) => user.net30Approved) // only show Net30 approved users
+            .filter((user) => {
+              const fullName = `${(user.firstName || "").toLowerCase()} ${(user.lastName || "").toLowerCase()}`;
+              const organization = (
+                user.freshbooksClientId?.organization || ""
+              ).toLowerCase();
+              const term = searchTerm.toLowerCase();
+              return fullName.includes(term) || organization.includes(term);
+            });
+
+          let sortedUsers = [...filteredUsers];
+
+          if (sortOption === "firstName") {
+            sortedUsers.sort((a, b) =>
+              (a.firstName || "").localeCompare(b.firstName || "", undefined, {
+                sensitivity: "base",
+              })
+            );
+          } else if (sortOption === "lastName") {
+            sortedUsers.sort((a, b) =>
+              (a.lastName || "").localeCompare(b.lastName || "", undefined, {
+                sensitivity: "base",
+              })
+            );
+          } else if (sortOption === "lastGenerated") {
+            sortedUsers.sort((a, b) => {
+              const aDate =
+                stackedOrders.find((o) => o.id === a.id)?.lastCleared
+                  ?.seconds || 0;
+              const bDate =
+                stackedOrders.find((o) => o.id === b.id)?.lastCleared
+                  ?.seconds || 0;
+              return aDate - bDate;
+            });
+          }
+
+          if (sortDirection === "desc") {
+            sortedUsers.reverse();
+          }
+
+          const indexOfLastUser = currentPage * usersPerPage;
+          const indexOfFirstUser = indexOfLastUser - usersPerPage;
+          const currentUsers = sortedUsers.slice(
+            indexOfFirstUser,
+            indexOfLastUser
+          );
+          return (
+            <>
+              {currentUsers.map((user) => (
+                <div
+                  key={user.id}
+                  className="glass-panel user card"
+                  onClick={() => setSelectedOrder(user.id)}
+                >
+                  <span id="date">
+                    Last Generated:{" "}
+                    {(() => {
+                      const match = stackedOrders.find((o) => o.id === user.id);
+                      return (
+                        match?.lastCleared?.toDate?.()?.toLocaleDateString() ||
+                        "N/A"
+                      );
+                    })()}
+                  </span>
+                  <span className="name">
+                    {user.freshbooksClientId?.organization ||
+                      `${user.firstName} ${user.lastName}`}
+                  </span>
+                  <span className="name">
+                    {user.freshbooksClientId?.organization ||
+                      `${user.firstName} ${user.lastName}`}
+                  </span>
+                  <span className="name">
+                    {user.freshbooksClientId?.organization ||
+                      `${user.firstName} ${user.lastName}`}
+                  </span>
+                </div>
+              ))}
+              <div style={{ margin: "0 auto", marginBottom: "0.5rem" }}>
+                <Pagination
+                  count={Math.ceil(filteredUsers.length / usersPerPage)}
+                  page={currentPage}
+                  className="pagination"
+                  onChange={(e, value) => setCurrentPage(value)}
+                  color="primary"
+                />
+              </div>
+            </>
+          );
+        })()}
+      </div>
+    </div>
+  );
+};
+
+export default InvoicesPanel;

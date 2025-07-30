@@ -4,14 +4,57 @@ import ProceedToCheckout from '.././components/dtf/ptc';
 import UploadButton from '../components/dtf/UploadButton';
 import ArrangeButton from '../components/dtf/ArrangeButton';
 import ClockIcon from '@mui/icons-material/AccessTime';
+import { v4 as uuidv4 } from 'uuid';
 import { auth } from '../firebase';
-import { useNavigate } from 'react-router-dom';
 import { getStorage, ref, listAll, getDownloadURL } from "firebase/storage";
-import { onAuthStateChanged } from "firebase/auth";
 import RecentlyUploaded from '../components/dtf/RecentlyUploaded';
 import Button from '@mui/material/Button';
 import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
+
+// Native IndexedDB helpers for session persistence
+function getDb() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('dtfSessionDb', 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('sessions')) {
+        db.createObjectStore('sessions');
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function saveSessionData(sid, partialData) {
+  const db = await getDb();
+  const tx = db.transaction('sessions', 'readwrite');
+  const store = tx.objectStore('sessions');
+  const existing = (await new Promise((res, rej) => {
+    const r = store.get(sid);
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  })) || {};
+  const merged = { ...existing, ...partialData };
+  await new Promise((res, rej) => {
+    const w = store.put(merged, sid);
+    w.onsuccess = () => res();
+    w.onerror = () => rej(w.error);
+  });
+}
+
+async function loadSessionData(sid) {
+  const db = await getDb();
+  const store = db.transaction('sessions', 'readonly').objectStore('sessions');
+  return (await new Promise((res, rej) => {
+    const r = store.get(sid);
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  })) || {};
+}
+
+
 
 // Replace with your actual video file path
 const SHEET_TUTORIAL_VIDEO = "/videos/tutorial.mp4";
@@ -84,8 +127,7 @@ function App() {
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
 
 
-
-  const navigate = useNavigate();
+  const [sessionId, setSessionId] = useState(null);
 
   const loadRecentImages = async (uid) => {
     const storage = getStorage();
@@ -103,16 +145,20 @@ function App() {
   };
 
   useEffect(() => {
-    const unsubscribe = auth.onAuthStateChanged(user => {
-      if (!user) {
-        sessionStorage.setItem('redirectAfterLogin', window.location.pathname);
-        const redirectTo = encodeURIComponent(window.location.pathname);
-        navigate(`/login?redirect=${redirectTo}`);
-      } else {
-        loadRecentImages(user.uid);
-      }
-    });
-    return () => unsubscribe();
+    const params = new URLSearchParams(window.location.search);
+    let sid = params.get('sessionId');
+    if (!sid) {
+      sid = uuidv4();
+      params.set('sessionId', sid);
+      const newUrl = `${window.location.pathname}?${params.toString()}`;
+      window.history.replaceState(null, '', newUrl);
+    }
+    setSessionId(sid);
+
+    (async () => {
+      const data = await loadSessionData(sid);
+      if (data.images) setImages(data.images);
+    })();
   }, []);
 
   return (
@@ -132,7 +178,22 @@ function App() {
                 <h1>FILE MANAGER</h1>
                 <UploadButton
                   onUpload={(newImages) => {
-                    setImages(prev => [...prev, ...newImages]);
+                    newImages.forEach(img => {
+                      console.log('Uploaded image URL:', img.url || img.previewUrl || img.src);
+                    });
+                    setImages(prev => {
+                      const updated = [...prev, ...newImages];
+                      const serializableImages = updated.map(img => ({
+                        name: img.name || img.fileName || img.file?.name,
+                        widthIn: img.widthIn,
+                        heightIn: img.heightIn,
+                        quantity: img.quantity || 1,
+                        src: img.url || img.previewUrl || img.src,
+                        lockAspectRatio: true
+                      }));
+                      saveSessionData(sessionId, { images: serializableImages });
+                      return updated;
+                    });
                   }}
                 />
                 <Button variant="contained" startIcon={<ClockIcon />} sx={{
@@ -195,6 +256,7 @@ function App() {
             </div>
           ) : (
             <div id="ImageSheetSection">
+              
               <ImageArranger
                 ref={arrangerRef}
                 images={images}
@@ -243,7 +305,22 @@ function App() {
                 <h1>FILE MANAGER</h1>
                 <UploadButton
                   onUpload={(newImages) => {
-                    setImages(prev => [...prev, ...newImages]);
+                    newImages.forEach(img => {
+                      console.log('Uploaded image URL:', img.url || img.previewUrl || img.src);
+                    });
+                    setImages(prev => {
+                      const updated = [...prev, ...newImages];
+                      const serializableImages = updated.map(img => ({
+                        name: img.name || img.fileName || img.file?.name,
+                        widthIn: img.widthIn,
+                        heightIn: img.heightIn,
+                        quantity: img.quantity || 1,
+                        src: img.url || img.previewUrl || img.src,
+                                lockAspectRatio: true
+                      }));
+                      saveSessionData(sessionId, { images: serializableImages });
+                      return updated;
+                    });
                   }}
                 />
                 <Button variant="contained" startIcon={<ClockIcon />} sx={{

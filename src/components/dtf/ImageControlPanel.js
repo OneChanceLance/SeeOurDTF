@@ -9,35 +9,155 @@ import { getStorage, ref, listAll, getDownloadURL } from "firebase/storage";
 import ClockIcon from '@mui/icons-material/AccessTime';
 import ImageConfig from './ImageConfig';
 import ArrangeButton from './ArrangeButton';
+import { v4 as uuidv4 } from 'uuid';
 
 // Round a number to the nearest hundredth
 const roundHundredth = num => Math.round(num * 100) / 100;
 
 export default function ImageControlPanel({ images, setImages, onArrangeClick }) {
 
+  const [sessionId, setSessionId] = useState(null);
 
   const CANVAS_WIDTH = 22; // in inches
   const CANVAS_HEIGHT = 72; // assumed value, adjust as needed
 
-  // Local buffer until Arrange is pressed
   const [localImages, setLocalImages] = useState(images);
+
+  
   useEffect(() => {
-    setLocalImages(images);
-  }, [images]);
+    const params = new URLSearchParams(window.location.search);
+    let sessionId = params.get('sessionId');
+    if (!sessionId) {
+      // assign a new sessionId and update URL
+      sessionId = uuidv4();
+      params.set('sessionId', sessionId);
+      const newUrl = `${window.location.pathname}?${params.toString()}`;
+      window.history.replaceState(null, '', newUrl);
+    }
+    setSessionId(sessionId);
+
+    const openReq = indexedDB.open('dtfSessionDb');
+    openReq.onerror = () => {
+      console.error('Failed to open IndexedDB:', openReq.error);
+    };
+    openReq.onsuccess = () => {
+      // prepare serializable images array
+      const serializableImages = images.map(img => ({
+        src: img.url || img.src,
+        name: img.name,
+        widthIn: img.widthIn,
+        heightIn: img.heightIn,
+        quantity: img.quantity,
+        scale: img.scale,
+        lockAspectRatio: img.lockAspectRatio
+      }));
+      const db = openReq.result;
+      const tx = db.transaction('sessions', 'readwrite');
+      const store = tx.objectStore('sessions');
+      const getReq = store.get(sessionId);
+      getReq.onsuccess = () => {
+        const record = getReq.result;
+        if (record && Array.isArray(record.images)) {
+          console.log('Loaded session images from IndexedDB:', record.images[0].url);
+          setLocalImages(record.images);
+          setImages(record.images);
+        } else {
+          // no existing record – create one with current images
+          store.put({ images: serializableImages }, sessionId);
+          console.log(`Created new session entry ${sessionId} with images:`, images);
+        }
+      };
+      getReq.onerror = () => {
+        console.error(`Error getting session ${sessionId}:`, getReq.error);
+        // still create record
+        store.put({ images: serializableImages }, sessionId);
+        console.log(`Created new session entry ${sessionId} after get error`);
+      };
+    };
+  }, []);
+
+  const saveSessionImages = (imgs) => {
+    if (!sessionId) return;
+    const serializableImages = imgs.map(img => ({
+      src: img.url || img.src,
+      name: img.name,
+      widthIn: img.widthIn,
+      heightIn: img.heightIn,
+      quantity: img.quantity,
+      scale: img.scale,
+      lockAspectRatio: img.lockAspectRatio
+    }));
+    const openReq2 = indexedDB.open('dtfSessionDb');
+    openReq2.onsuccess = () => {
+      const db2 = openReq2.result;
+      const tx2 = db2.transaction('sessions', 'readwrite');
+      const store2 = tx2.objectStore('sessions');
+      store2.put({ images: serializableImages }, sessionId);
+    };
+    openReq2.onerror = () => {
+      console.error('Failed to open IndexedDB for saving session:', openReq2.error);
+    };
+  };
 
   // Arrange trigger after images state update
   const [shouldArrange, setShouldArrange] = useState(false);
+  const [showRecent, setShowRecent] = useState(false);
+  const [recentImages, setRecentImages] = useState([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showError, setShowError] = useState(false);
+
+  // Drag and drop handlers
+const handleDrop = (event) => {
+  event.preventDefault();
+  const files = Array.from(event.dataTransfer.files);
+  const imageFiles = files.filter(file => file.type.startsWith('image/'));
+
+  const loadImagePromises = imageFiles.map(file => {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          const widthIn = +(img.width / 100).toFixed(2);
+          const heightIn = +(img.height / 100).toFixed(2);
+          const newImg = {
+            src: e.target.result,
+            name: file.name,
+            widthIn,
+            heightIn,
+            quantity: 1,
+            scale: 100,
+            lockAspectRatio: true,
+            image: img
+          };
+          resolve(newImg);
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  });
+
+  Promise.all(loadImagePromises).then(newImages => {
+    console.log('Uploaded images via drop:', newImages);
+    setLocalImages(prev => {
+      const updated = [...prev, ...newImages];
+      saveSessionImages(updated);
+      return updated;
+    });
+  });
+};
+
+  const handleDragOver = (event) => {
+    event.preventDefault();
+  };
+
   useEffect(() => {
     if (shouldArrange) {
       onArrangeClick();
       setShouldArrange(false);
     }
   }, [shouldArrange, onArrangeClick]);
-
-  const [showRecent, setShowRecent] = useState(false);
-  const [recentImages, setRecentImages] = useState([]);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [showError, setShowError] = useState(false);
 
   useEffect(() => {
     const loadRecentImages = async () => {
@@ -64,7 +184,7 @@ export default function ImageControlPanel({ images, setImages, onArrangeClick })
 
     const newImages = [...localImages];
     const orig = localImages[index];
-    const originalImg = orig.image; // loaded Image() object
+    const originalImg = orig.image || { width: orig.widthIn, height: orig.heightIn }; // loaded Image() object or fallback
 
     if (key === 'scale') {
       // scale branch stays the same
@@ -121,6 +241,7 @@ export default function ImageControlPanel({ images, setImages, onArrangeClick })
 
     if (hasChanged) {
       setLocalImages(newImages);
+      saveSessionImages(newImages);
     }
   };
   const arrangerRef = useRef();
@@ -172,14 +293,20 @@ export default function ImageControlPanel({ images, setImages, onArrangeClick })
           </Box>
         </Box>
       )}
-      <Box sx={{ display: 'flex' }}>
+      <Box onDrop={handleDrop} onDragOver={handleDragOver}>
+        <Box sx={{ display: 'flex' }}>
         {/* Sidebar */}
         <Box sx={{ width: 240, p: 2, borderRight: '1px solid #ddd' }}>
           <div style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
             <h1 style={{ fontFamily: 'Anek Latin' }}>FILE MANAGER</h1>
           </div>
           <UploadButton onUpload={(newImages) => {
-            setLocalImages(prev => [...prev, ...newImages]);
+            console.log('Uploaded images:', newImages);
+            setLocalImages(prev => {
+              const updated = [...prev, ...newImages];
+              saveSessionImages(updated);
+              return updated;
+            });
           }} />
           <Button variant="text" startIcon={<ClockIcon />} sx={{
             mb: 1,
@@ -205,9 +332,12 @@ export default function ImageControlPanel({ images, setImages, onArrangeClick })
                 </ListItemAvatar>
                 <ListItemText primary={`Image ${i + 1}`} />
                 <IconButton edge="end" onClick={() => {
-                  const updated = [...localImages];
-                  updated.splice(i, 1);
-                  setLocalImages(updated);
+                  setLocalImages(prev => {
+                    const updated = [...prev];
+                    updated.splice(i, 1);
+                    saveSessionImages(updated);
+                    return updated;
+                  });
                 }}>
                   <DeleteIcon />
                 </IconButton>
@@ -229,20 +359,36 @@ export default function ImageControlPanel({ images, setImages, onArrangeClick })
             />
           ))}
           <ArrangeButton onClick={() => {
-            const allValid = localImages.every(img =>
-              img.name && img.widthIn && img.heightIn && img.quantity
-            );
-            if (!allValid) {
-              setShowError(true);
-              return;
-            }
-            setShowError(false);
-            // Update images state, then trigger arrange in effect
-            flushSync(() => {
-              setImages(localImages);
-            });
-            setShouldArrange(true);
-          }} />
+  console.log('🧠 Arrange button clicked');
+
+  setShowError(false); // Always hide the error popup before doing anything
+
+  const allValid = localImages.every(img =>
+    img.name && img.widthIn && img.heightIn && img.quantity,
+  );
+  if (!allValid) {
+    setShowError(true);
+    return;
+  }
+
+  if (window.__arrangeClickRunning) {
+    console.log('⚠️ Arrange already running, skipping...');
+    return;
+  }
+  window.__arrangeClickRunning = true;
+
+  flushSync(() => {
+    setImages(localImages);
+  });
+
+  setTimeout(() => {
+    try {
+      setShouldArrange(true);
+    } finally {
+      window.__arrangeClickRunning = false;
+    }
+  }, 0);
+}} />
         </Box>
 
         <Dialog open={showRecent} onClose={() => setShowRecent(false)} maxWidth="md" fullWidth>
@@ -265,15 +411,16 @@ export default function ImageControlPanel({ images, setImages, onArrangeClick })
                       const img = new Image();
                       img.crossOrigin = "anonymous";
                       img.onload = () => {
-                        const widthIn = +(img.width / 300).toFixed(2);
-                        const heightIn = +(img.height / 300).toFixed(2);
+                        const widthIn = +(img.width / 100).toFixed(2);
+                        const heightIn = +(img.height / 100).toFixed(2);
                         setLocalImages(prev => [...prev, {
                           src: entry.url,
                           name: entry.name,
                           fromRecent: true,
                           widthIn,
                           heightIn,
-                          image: img
+                          image: img,
+                                  lockAspectRatio: true
                         }]);
                         setShowRecent(false);
                       };
@@ -287,6 +434,7 @@ export default function ImageControlPanel({ images, setImages, onArrangeClick })
             <Button onClick={() => setShowRecent(false)}>Close</Button>
           </DialogActions>
         </Dialog>
+        </Box>
       </Box>
     </>
   );
