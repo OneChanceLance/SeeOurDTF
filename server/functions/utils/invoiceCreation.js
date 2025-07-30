@@ -43,6 +43,119 @@ async function getFreshBooksAuth() {
   };
 }
 
+/**
+ * Creates a temporary invoice in FreshBooks without sending an email.
+ * Returns the created invoice ID.
+ */
+async function createTemporaryInvoice({ pictures, customerId, userId, freshbooksToken, freshbooksAccountId, rate, paymentType }) {
+  if (!customerId) {
+    throw new Error("customerId is required to create an invoice.");
+  }
+
+  const body = {
+    invoice: {
+      action_email: false, // 🚫 Do not email this invoice
+      email_recipients: [],
+      due_offset_days: paymentType === "Net 30" ? 30 : 0,
+      customerid: customerId,
+      create_date: new Date().toISOString().slice(0, 10),
+      po_number: "",
+      terms: paymentType === "Net 30" ? "Due in 30 days" : "",
+      currency_code: "USD",
+      language: "en",
+      lines: pictures.map((pic) => ({
+        type: 0,
+        name: `DTF`,
+        description: `${pic.name} ${pic.widthIn}x${pic.heightIn} @ ${rate} per square inch`,
+        qty: pic.quantity,
+        amount: {
+          amount: (pic.widthIn * pic.heightIn * rate * pic.quantity).toFixed(2),
+          code: "USD",
+        },
+        unit_cost: {
+          amount: (pic.widthIn * pic.heightIn * rate).toFixed(2),
+          code: "USD",
+        },
+      })),
+    },
+  };
+
+  const createUrl = `https://api.freshbooks.com/accounting/account/${freshbooksAccountId}/invoices/invoices`;
+  const createRes = await fetch(createUrl, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${freshbooksToken}`,
+      "Content-Type": "application/json",
+      "Api-Version": "alpha",
+    },
+    body: JSON.stringify(body),
+  });
+
+  const createData = await createRes.json();
+  if (createData.response?.errors) {
+    throw new Error(`FreshBooks creation errors: ${JSON.stringify(createData.response.errors)}`);
+  }
+
+  const invoiceId = createData.response?.result?.invoice?.id;
+  if (!invoiceId) {
+    throw new Error("FreshBooks did not return an invoice ID for temporary invoice.");
+  }
+
+  return invoiceId;
+}
+
+/**
+ * Downloads the PDF for a given FreshBooks invoice and uploads it to Firebase Storage.
+ * Returns the public URL of the uploaded PDF.
+ */
+async function getFreshBooksInvoicePdfUrl(invoiceId, userId, freshbooksToken, freshbooksAccountId) {
+  const pdfDownloadUrl = `https://api.freshbooks.com/accounting/account/${freshbooksAccountId}/invoices/invoices/${invoiceId}/pdf`;
+
+  const pdfRes = await fetch(pdfDownloadUrl, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${freshbooksToken}`,
+      Accept: "application/pdf",
+    },
+  });
+
+  if (!pdfRes.ok) {
+    throw new Error(`Failed to fetch invoice PDF: ${await pdfRes.text()}`);
+  }
+
+  const pdfBuffer = await pdfRes.buffer();
+  const storage = getStorage();
+  const bucket = storage.bucket();
+  const pdfFile = bucket.file(`invoices/${userId}/${invoiceId}.pdf`);
+
+  await pdfFile.save(pdfBuffer, {
+    metadata: { contentType: "application/pdf" },
+    public: true,
+  });
+
+  return `https://storage.googleapis.com/${bucket.name}/invoices/${userId}/${invoiceId}.pdf`;
+}
+
+/**
+ * Deletes a FreshBooks invoice.
+ */
+async function deleteFreshBooksInvoice(invoiceId, freshbooksToken, freshbooksAccountId) {
+  const deleteUrl = `https://api.freshbooks.com/accounting/account/${freshbooksAccountId}/invoices/invoices/${invoiceId}`;
+  const deleteRes = await fetch(deleteUrl, {
+    method: "DELETE",
+    headers: {
+      Authorization: `Bearer ${freshbooksToken}`,
+      "Api-Version": "alpha",
+    },
+  });
+
+  if (!deleteRes.ok) {
+    throw new Error(`Failed to delete FreshBooks invoice: ${await deleteRes.text()}`);
+  }
+
+  return true;
+}
+
 async function createAndSendInvoice({
   pictures,
   invoiceNumber,
@@ -220,4 +333,10 @@ async function createAndSendInvoice({
   return { invoiceId, pdfUrl };
 }
 
-module.exports = { createAndSendInvoice, getFreshBooksAuth };
+module.exports = {
+  createAndSendInvoice,
+  getFreshBooksAuth,
+  createTemporaryInvoice,
+  getFreshBooksInvoicePdfUrl,
+  deleteFreshBooksInvoice
+};
