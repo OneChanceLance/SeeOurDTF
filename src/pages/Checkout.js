@@ -18,7 +18,7 @@ import { getStorage, ref, uploadString, getDownloadURL } from 'firebase/storage'
 /**
  * @type {function(...any): void}
  */
-const gtag = window.gtag || function(){};
+const gtag = window.gtag || function () { };
 
 
 // Error code to user-visible message mapping
@@ -41,15 +41,18 @@ const Checkout = () => {
   } = state || {};
 
   const navigate = useNavigate();
-  
+
   const [costPerInch, setCostPerInch] = useState(incomingRate || 0.04);
   const [net30Approved, setNet30Approved] = useState(false);
+
   const [chargeStripeFee, setChargeStripeFee] = useState(true);
   const stripe = useStripe();
+
   const elements = useElements();
   const [loading, setLoading] = useState(false);
   const [name, setName] = useState('');
   const [showPreviews, setShowPreviews] = useState(false);
+  const [enlargedPreview, setEnlargedPreview] = useState(false)
   const [discountPercent, setDiscountPercent] = useState(0);
   const [showSuccessOverlay, setShowSuccessOverlay] = useState(false);
   // Error overlay state
@@ -58,11 +61,36 @@ const Checkout = () => {
   const [errorMessage, setErrorMessage] = useState('');
   const [paymentRequest, setPaymentRequest] = useState(null);
   const [paymentRequestSupported, setPaymentRequestSupported] = useState(false);
+      const [authLoaded, setAuthLoaded] = useState(false);
 
   // Ref to track if Stripe elements have been mounted
   const stripeElementsMounted = useRef(false);
 
   // Fetch user discount on mount, but wait for auth.currentUser to be defined
+
+  React.useEffect(() => {
+  const mountCardElements = () => {
+    if (!stripe || !elements || stripeElementsMounted.current) return;
+    stripeElementsMounted.current = true;
+
+    const cardNumber = elements.create('cardNumber');
+    const cardExpiry = elements.create('cardExpiry');
+    const cardCvc = elements.create('cardCvc');
+    const postalCode = elements.create('postalCode');
+
+    cardNumber.mount('#card-number');
+    cardExpiry.mount('#card-expiry');
+    cardCvc.mount('#card-cvc');
+    postalCode.mount('#card-zip');
+  };
+
+  if (!net30Approved && authLoaded) {
+    setTimeout(() => {
+      mountCardElements();
+    }, 0);
+  }
+}, [stripe, elements, authLoaded, net30Approved]);
+
   React.useEffect(() => {
     const waitForAuth = async () => {
       while (!auth.currentUser) {
@@ -80,6 +108,8 @@ const Checkout = () => {
         const chargeStripeFee = data?.stripeFee ?? true;
         setChargeStripeFee(chargeStripeFee);
         console.log("📦 Loaded user data:", data);
+              setAuthLoaded(true);
+
       }
     };
 
@@ -121,29 +151,21 @@ const Checkout = () => {
       const cardExpiry = elements.create('cardExpiry');
       const cardCvc = elements.create('cardCvc');
       const postalCode = elements.create('postalCode');
-      const expressCheckoutOptions = {
-        buttonType: {
-          applePay: 'buy',
-          googlePay: 'buy',
-          paypal: 'buynow',
-        }
-      }
-      const expressCheckoutElement = elements.create(
-  'expressCheckout',
-  expressCheckoutOptions
-)
-
-      const address = elements.create('address', {
-        mode: 'billing',
-      });
 
       cardNumber.mount('#card-number');
       cardExpiry.mount('#card-expiry');
       cardCvc.mount('#card-cvc');
       postalCode.mount('#card-zip');
-
     };
-    mountCardElements();
+
+    // Ensure Stripe elements mount after setup, only if net30Approved is false and authLoaded is true,
+    // and defer mounting until DOM is ready.
+    if (!net30Approved && authLoaded) {
+      setTimeout(() => {
+        mountCardElements();
+      }, 0);
+    }
+
   }, [stripe, elements]);
 
 
@@ -227,9 +249,9 @@ const Checkout = () => {
       // Match invoice rounding: truncate unit totals, then always round up the stripe fee
       const localSubtotal = Math.floor(pictureSubtotal * 100) / 100;
       console.log("🔻 Subtotal:", localSubtotal);
-      const stripeFee     = chargeStripeFee ? Math.ceil(localSubtotal * 0.03 * 100) / 100 : 0;
+      const stripeFee = chargeStripeFee ? Math.ceil(localSubtotal * 0.03 * 100) / 100 : 0;
       console.log("💳 Stripe fee included?", chargeStripeFee, "→ Stripe fee:", stripeFee);
-      const localTotal    = Math.floor((localSubtotal + stripeFee) * 100) / 100;
+      const localTotal = Math.floor((localSubtotal + stripeFee) * 100) / 100;
       console.log("🧮 Stripe Total (subtotal + stripeFee):", localTotal);
       console.log("🧮 Net 30 Total:", localTotal);
 
@@ -278,9 +300,9 @@ const Checkout = () => {
       // Match invoice rounding: truncate unit totals, then always round up the stripe fee
       const localSubtotal = Math.floor(pictureSubtotal * 100) / 100;
       console.log("🔻 Subtotal:", localSubtotal);
-      const stripeFee     = chargeStripeFee ? Math.ceil(localSubtotal * 0.03 * 100) / 100 : 0;
+      const stripeFee = chargeStripeFee ? Math.ceil(localSubtotal * 0.03 * 100) / 100 : 0;
       console.log("💳 Stripe fee included?", chargeStripeFee, "→ Stripe fee:", stripeFee);
-      const localTotal    = Math.floor((localSubtotal + stripeFee) * 100) / 100;
+      const localTotal = Math.floor((localSubtotal + stripeFee) * 100) / 100;
       console.log("🧮 Stripe Total (subtotal + stripeFee):", localTotal);
       console.log("💰 Calculated totals:", {
         subtotal: localSubtotal,
@@ -519,8 +541,6 @@ const Checkout = () => {
           borderRadius: 3,
           gap: 4,
           flexWrap: 'wrap',
-
-
           maxWidth: "60rem",
           width: "70%",
           height: 'max-content',
@@ -528,15 +548,47 @@ const Checkout = () => {
           marginTop: '1rem',
           color: '#5A6872',
           fontFamily: 'Anek Latin',
+          position: 'relative' // Add this to position the back button
         }}>
-        <h1>Order Summary</h1>
-        <Divider sx={{ my: -4, color: '#5A6872' }} />
-        <Grid container spacing={2} sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between' }}>
 
+        <Button
+          onClick={() => {
+            const params = new URLSearchParams(window.location.search);
+            const sessionId = params.get('sessionId');
+            navigate(`/dtf-sheet-builder?sessionId=${encodeURIComponent(sessionId)}`, {
+              state: {
+                sessionId: state.sessionId,
+                pictures: pictures,
+                canvasImages: canvasImages
+              }
+            });
+          }}
+          sx={{
+            position: 'absolute',
+            top: '1.5rem',
+            left: '1.5rem',
+            backgroundColor: '#5A6872',
+            fontFamily: 'Anek Latin',
+            fontSize: '1rem',
+            fontWeight: 1000,
+            color: 'white',
+            '&:hover': {
+              backgroundColor: '#2e2e2eff',
+            }
+          }}
+        >
+          Back
+        </Button>
+
+        <div>
+          <h1>Order Summary</h1>
+        </div>
+<Divider sx={{ my: -4, color: '#5A6872' }}></Divider>
+        <Grid container spacing={2} sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between' }}>
           <Box sx={{ flex: 1, minWidth: 300 }}>
             <Box sx={{
               p: 3,
-              flex: 1,               // let this grow to fill
+              flex: 1,               // let this grow to fill</div>
               display: 'flex',       // make it a flex column
               flexDirection: 'column',
               justifyContent: 'space-between',
@@ -593,7 +645,8 @@ const Checkout = () => {
                           <img
                             src={imageUrl}
                             alt={`Canvas Preview ${index + 1}`}
-                            style={{ width: '100%', height: 'auto', border: '1px dashed #23232346' }}
+                            style={{ width: '100%', height: 'auto', border: '1px dashed #23232346', cursor: 'pointer' }}
+                            onClick={() => setEnlargedPreview(imageUrl)}
                           />
                         </Box>
                       );
@@ -603,12 +656,43 @@ const Checkout = () => {
                   )}
                 </Box>
               )}
+              {/* Enlarged preview overlay */}
+              {enlargedPreview && (
+                <Box
+                  onClick={() => setEnlargedPreview(false)}
+                  sx={{
+                    position: 'fixed',
+                    top: 0,
+                    left: 0,
+                    width: '100vw',
+                    height: '100vh',
+                    backgroundColor: 'rgba(0,0,0,0.8)',
+                    zIndex: 1302,
+                    display: 'flex',
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                  }}
+                >
+                  <img
+                    src={enlargedPreview}
+                    alt="Enlarged Preview"
+                    style={{ maxWidth: '90%', maxHeight: '90%', border: '4px solid white', borderRadius: '12px' }}
+                  />
+                </Box>
+              )}
             </Box>
           </Box>
-          {!net30Approved && (
+
+          {!authLoaded && (
+            <Box sx={{ flex: 1, minWidth: 300, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+              <CircularProgress size={48}  sx={{ color: '#94C940' }} />
+            </Box>
+          )}
+
+          {authLoaded && !net30Approved && (
             <Box sx={{ flex: 1, minWidth: 300 }}>
               <Box sx={{ p: 3, backgroundColor: "transparent" }}>
-                <h2 color='#5A6872' style={{margin: '0 auto'}}>Enter Payment Info</h2>
+                <h2 color='#5A6872' style={{ margin: '0 auto' }}>Enter Payment Info</h2>
 
                 <form onSubmit={handleSubmit} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                   <Box sx={{
@@ -616,10 +700,10 @@ const Checkout = () => {
                     padding: 2,
                     mt: 1,
                     backgroundColor: 'transparent'
-                    
+
                   }}>
                     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mb: 2 }}>
-                      
+
                       <Box id="card-number" sx={{ border: '2px solid #adb4baff', borderRadius: 2, p: 1, backgroundColor: 'white' }} />
                       <TextField
                         required
@@ -628,11 +712,11 @@ const Checkout = () => {
                         variant="outlined"
                         value={name}
                         onChange={(e) => setName(e.target.value)}
-             
+
                         sx={{
                           mb: 2,
                           height: '20px',
-                                     borderRadius: 2,
+                          borderRadius: 2,
                           '& .MuiOutlinedInput-root': { backgroundColor: 'white', height: '40px', color: '#000000', },
                           '& .MuiInputBase-input': { padding: '5px 5px 5px 5px', borderRadius: 2, border: '2px solid #adb4baff', color: '#000000', fontFamily: 'Anek Latin', fontSize: '1em' },
                           '& .MuiOutlinedInput-notchedOutline': { border: '#000000' },
@@ -670,7 +754,7 @@ const Checkout = () => {
               </Box>
             </Box>
           )}
-          {net30Approved && (
+          {authLoaded && net30Approved && (
             <Box
               sx={{
                 flex: 1,
@@ -730,7 +814,7 @@ const Checkout = () => {
           )}
         </Grid>
       </Box>
-    </div>
+    </div >
   );
 };
 

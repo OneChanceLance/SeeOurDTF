@@ -1,4 +1,4 @@
- import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import {
   Typography,
   Box,
@@ -8,6 +8,7 @@ import {
   Divider,
   Grid,
   IconButton,
+  Pagination,
 } from "@mui/material";
 import ReceiptIcon from "@mui/icons-material/Receipt";
 import CalendarTodayIcon from "@mui/icons-material/CalendarToday";
@@ -37,6 +38,27 @@ export default function ArtHistory({ userOrders }) {
   // Stripe Payment Request Button states
   const [paymentRequest, setPaymentRequest] = useState(null);
   const [canMakePayment, setCanMakePayment] = useState(false);
+  // Pagination state
+  const [currentPage, setCurrentPage] = useState(1);
+  const ordersPerPage = 15;
+
+  // Track total pages for all orders (not filtered)
+  const totalPages = Math.ceil(userOrders.length / ordersPerPage);
+
+  // Memoized filtered/sorted orders
+  const filteredOrders = useMemo(() => {
+    return [...userOrders]
+      .filter(
+        (order) =>
+          order.id.toLowerCase().includes(searchTerm.toLowerCase()) &&
+          (statusFilter ? order.status === statusFilter : true)
+      )
+      .sort((a, b) => {
+        const aDate = a.createdAt?.toDate?.() ?? new Date(0);
+        const bDate = b.createdAt?.toDate?.() ?? new Date(0);
+        return sortOption === "desc" ? bDate - aDate : aDate - bDate;
+      });
+  }, [userOrders, searchTerm, statusFilter, sortOption]);
 
   const loadImageDimensions = (src, index) => {
     const image = new Image();
@@ -194,26 +216,25 @@ export default function ArtHistory({ userOrders }) {
             <option value="asc">Oldest First</option>
           </select>
         </Box>
-        {[...userOrders]
-
-          .filter(
-            (order) =>
-              order.id.toLowerCase().includes(searchTerm.toLowerCase()) &&
-              (statusFilter ? order.status === statusFilter : true)
-          )
-          .sort((a, b) => {
-            const aDate = a.createdAt?.toDate?.() ?? new Date(0);
-            const bDate = b.createdAt?.toDate?.() ?? new Date(0);
-            return sortOption === "desc" ? bDate - aDate : aDate - bDate;
-          })
+        {filteredOrders
+          .slice((currentPage - 1) * ordersPerPage, currentPage * ordersPerPage)
           .map((order) => (
             <ArtCard
+              key={order.id}
               onclick={() => {
                 handleOpenDetails(order);
               }}
               order={order}
             />
-          ))}
+        ))}
+        <Box sx={{ display: "flex", justifyContent: "center", mt: 2 }}>
+          <Pagination
+            count={Math.ceil(filteredOrders.length / ordersPerPage)}
+            page={currentPage}
+            onChange={(e, value) => setCurrentPage(value)}
+            color="primary"
+          />
+        </Box>
       </Box>
 
       {/* Detail Panel */}

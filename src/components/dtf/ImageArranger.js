@@ -1,14 +1,19 @@
 
 import React, { useRef, useState, useImperativeHandle, forwardRef, useEffect } from "react";
+// Prevent multiple rapid re-invocations of arrange
+
 import { DPI, SHEET_WIDTH_IN, SHEET_HEIGHT_IN, PPU_X, PPU_Y, PHYS_UNIT } from '../../config/dtfConfig';
 import { PNG } from 'pngjs/browser'; // for embedding DPI metadata
 import { Buffer } from 'buffer';
+import { MaxRectsPacker } from 'maxrects-packer';
 import { getAuth } from "firebase/auth";
-import { doc, getDoc } from "firebase/firestore";
+import { doc, getDoc, onSnapshot } from "firebase/firestore";
 import { db } from "../../firebase"; // adjust path if needed
 import ImageControlPanel from "./ImageControlPanel";
 import "./ImageArranger.css";
 import { Box, Button } from "@mui/material";
+import { CircularProgress } from "@mui/material";
+
 
 // Cache for pre-rendered image canvases (to avoid redundant draw+rotate)
 const imageCache = new Map();
@@ -26,7 +31,7 @@ const PAGE_WIDTH = SHEET_WIDTH_IN * DPI; // 22in × 300 DPI = 6600px
 const PAGE_HEIGHT = SHEET_HEIGHT_IN * DPI;
 
 const MARGIN = 1;
-const GAP = 25;
+const GAP = 30;
 const SCALE_FACTOR = 1; // Define a single variable for scaling (adjust for preview size)
 
 const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, images, setImages }, ref) {
@@ -34,6 +39,7 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
   const [pageCanvases, setPageCanvases] = useState([]);
   const [currentPageIndex, setCurrentPageIndex] = useState(0);
   const [userRate, setUserRate] = useState(0.04);
+  const [isArranging, setIsArranging] = useState(false);
   const canvasContainerRef = useRef(null);
 
   useEffect(() => {
@@ -41,7 +47,7 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
     const user = auth.currentUser;
     if (user) {
       const userRef = doc(db, "users", user.uid);
-      getDoc(userRef).then((docSnap) => {
+      const unsubscribe = onSnapshot(userRef, (docSnap) => {
         if (docSnap.exists()) {
           const data = docSnap.data();
           if (data.rate) {
@@ -49,6 +55,7 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
           }
         }
       });
+      return () => unsubscribe();
     }
   }, []);
 
@@ -97,8 +104,8 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
         const img = new Image();
         img.onload = () =>
           resolve({
-            file,
-            image: img,
+            src: img.src,
+            fileName: file.name,
             quantity: 1,
             widthIn: img.width / DPI,
             heightIn: img.height / DPI,
@@ -113,99 +120,111 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
     });
   };
 
-  // Helper for laying out and drawing pages (no PNG.js, just canvas)
-  function layoutAndDrawPages() {
-    const IMAGE_PADDING = 10;
+  // Helper for laying out and drawing pages using MaxRectsPacker
+  async function layoutAndDrawPages() {
     const container = canvasContainerRef.current;
+    container.innerHTML = "";
     const frag = document.createDocumentFragment();
-    let pageNum = 1;
-    let { canvas, ctx } = createNewPage(pageNum, frag);
-    let cursorX = MARGIN, cursorY = MARGIN, rowHeight = 0;
-    const pages = [{ canvas, ctx, pageMaxY: MARGIN, pageMaxX: MARGIN }];
-    function drawImageFast(imgObj) {
-      const w = imgObj.widthIn * DPI;
-      const h = imgObj.heightIn * DPI;
-      let rotated = false;
-      if (cursorX + w > PAGE_WIDTH - MARGIN) {
-        if (
-          cursorX + h <= PAGE_WIDTH - MARGIN &&
-          cursorY + w <= PAGE_HEIGHT - MARGIN
-        ) {
-          rotated = true;
-        } else {
-          cursorX = MARGIN;
-          cursorY += rowHeight + GAP;
-          rowHeight = 0;
-        }
-      }
-      if ((rotated ? cursorY + w : cursorY + h) > PAGE_HEIGHT - MARGIN) {
-        pageNum++;
-        ({ canvas, ctx } = createNewPage(pageNum, frag));
-        cursorX = MARGIN;
-        cursorY = MARGIN;
-        rowHeight = 0;
-        pages.push({ canvas, ctx, pageMaxY: MARGIN, pageMaxX: MARGIN });
-      }
-      const cacheKey = `${imgObj.name}_${w}_${h}_${rotated}`;
-      let renderedCanvas;
-      if (imageCache.has(cacheKey)) {
-        renderedCanvas = imageCache.get(cacheKey);
-      } else {
-        const offCanvas = document.createElement("canvas");
-        offCanvas.width = rotated ? h : w;
-        offCanvas.height = rotated ? w : h;
-        const offCtx = offCanvas.getContext("2d");
-        if (rotated) {
-          offCtx.save();
-          offCtx.translate(offCanvas.width, 0);
-          offCtx.rotate(Math.PI / 2);
-          offCtx.drawImage(imgObj.image, 0, 0, w, h);
-          offCtx.restore();
-        } else {
-          offCtx.drawImage(imgObj.image, 0, 0, w, h);
-        }
-        imageCache.set(cacheKey, offCanvas);
-        renderedCanvas = offCanvas;
-      }
-      ctx.drawImage(
-        renderedCanvas,
-        cursorX + IMAGE_PADDING / 2,
-        cursorY + IMAGE_PADDING / 2,
-        renderedCanvas.width,
-        renderedCanvas.height
-      );
-      const drawW = renderedCanvas.width;
-      const drawH = renderedCanvas.height;
-      const page = pages[pages.length - 1];
-      page.pageMaxY = Math.max(page.pageMaxY, cursorY + drawH + IMAGE_PADDING);
-      page.pageMaxX = Math.max(page.pageMaxX, cursorX + drawW + IMAGE_PADDING);
-      cursorX += drawW + GAP + IMAGE_PADDING;
-      rowHeight = Math.max(rowHeight, drawH + IMAGE_PADDING);
-    }
+    const pages = [];
+
+    const IMAGE_PADDING = 10;
+
     const allInstances = [];
     images.forEach(img => {
       for (let i = 0; i < img.quantity; i++) allInstances.push(img);
     });
-    allInstances.sort((a, b) => (b.widthIn*b.heightIn) - (a.widthIn*a.heightIn));
-    allInstances.forEach(drawImageFast);
-    // Trim each page canvas to its used size
-    pages.forEach(({ canvas, ctx, pageMaxX, pageMaxY }) => {
-      // Extract the drawn image data
-      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      // Resize canvas to actual content bounds
-      canvas.height = pageMaxY + MARGIN;
-      // Put back the image data
-      ctx.putImageData(imgData, 0, 0);
-      // Enforce fixed 22in width, dynamic height
-      canvas.style.width  = `${SHEET_WIDTH_IN}in`;
-      canvas.style.height = `${canvas.height / DPI}in`;
+
+    const packer = new MaxRectsPacker(PAGE_WIDTH, PAGE_HEIGHT, GAP, { smart: true, pot: false });
+
+    const rectsToPack = allInstances.map((img, i) => {
+      const w = img.widthIn * DPI;
+      const h = img.heightIn * DPI;
+      return { width: w, height: h, data: { img } };
     });
+
+    packer.addArray(rectsToPack);
+
+    packer.bins.forEach((bin, i) => {
+      const { canvas, ctx } = createNewPage(i + 1, frag);
+
+      bin.rects.forEach(rect => {
+        const imgObj = rect.data.img;
+        const w = rect.width;
+        const h = rect.height;
+        const cacheKey = `${imgObj.name}_${w}_${h}_false`;
+        let renderedCanvas;
+
+        if (imageCache.has(cacheKey)) {
+          renderedCanvas = imageCache.get(cacheKey);
+        } else {
+          const offCanvas = document.createElement("canvas");
+          offCanvas.width = w;
+          offCanvas.height = h;
+          const offCtx = offCanvas.getContext("2d");
+          offCtx.drawImage(imgObj.image, 0, 0, w, h);
+          imageCache.set(cacheKey, offCanvas);
+          renderedCanvas = offCanvas;
+        }
+
+        ctx.drawImage(
+          renderedCanvas,
+          rect.x + IMAGE_PADDING / 2,
+          rect.y + IMAGE_PADDING / 2,
+          renderedCanvas.width,
+          renderedCanvas.height
+        );
+      });
+
+      // Trim to actual size based on content bounds
+      const maxY = bin.rects.reduce((max, rect) => Math.max(max, rect.y + rect.height), 0);
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      canvas.height = maxY + IMAGE_PADDING;
+      ctx.putImageData(imgData, 0, 0);
+      canvas.style.width = `${SHEET_WIDTH_IN}in`;
+      canvas.style.height = `${canvas.height / DPI}in`;
+      pages.push(canvas);
+    });
+
+    container.appendChild(frag);
+    setPageCanvases(pages);
+
     return pages;
   }
 
+  // Debounce utility for arrangeAllPages
+  let arrangeTimeout;
+  const debounceArrangeAllPages = (callback, delay = 300) => {
+    clearTimeout(arrangeTimeout);
+    arrangeTimeout = setTimeout(callback, delay);
+  };
+
   // Returns a promise that resolves to { previewImages, totalCanvasArea }
   const arrangeAllPages = async (embedMetadata = false) => {
+    imageCache.clear();
+    console.log("🔁 arrangeAllPages called");
+    console.trace();
     console.log("Redrawing canvas arrangement...");
+    // Ensure each image object has a loaded Image element before drawing
+    await Promise.all(
+      images.map(img => {
+        if (!img.image) {
+          return new Promise(resolve => {
+            const imageEl = new window.Image();
+            imageEl.crossOrigin = "anonymous";
+            imageEl.onload = () => {
+              img.image = imageEl;
+              resolve();
+            };
+            imageEl.onerror = () => {
+              console.warn("Image failed to load for drawing:", img);
+              resolve();
+            };
+            imageEl.src = img.src || img.url;
+          });
+        }
+        return Promise.resolve();
+      })
+    );
     let previewImages = [];
 
     // If image count is very large, delegate to WebGL arranger
@@ -216,31 +235,33 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
     // Fast preview path: skip PNG.js metadata embedding
     if (!embedMetadata) {
       // layout and draw only
-      const pages = layoutAndDrawPages();
-      const previewImages = pages.map(({ canvas }) => canvas.toDataURL());
+      const pages = await layoutAndDrawPages();
+      const previewImages = pages.map((canvas) => canvas.toDataURL());
       // append canvases
       const container = canvasContainerRef.current;
       container.innerHTML = "";
       const frag = document.createDocumentFragment();
-      pages.forEach((page) => {
-        frag.appendChild(page.canvas.parentElement);
+      pages.forEach((canvas) => {
+        frag.appendChild(canvas.parentElement);
       });
       container.appendChild(frag);
       // Show trimmed canvases
-      pages.forEach(({ canvas }) => {
+      pages.forEach((canvas) => {
         // Enforce fixed width, dynamic height
-        canvas.style.width  = `${SHEET_WIDTH_IN}in`;
+        canvas.style.width = `${SHEET_WIDTH_IN}in`;
         canvas.style.height = `${canvas.height / DPI}in`;
       });
       // Store just the canvas elements for preview navigation
-      setPageCanvases(pages.map(p => p.canvas));
+      setPageCanvases([...pages]);
       console.log(`Redraw complete: ${pages.length} page(s) arranged`);
       // Compute total area of all pictures (square inches)
       const totalPictureArea = images.reduce(
         (sum, img) => sum + (parseFloat(img.widthIn.toFixed(2)) * parseFloat(img.heightIn.toFixed(2)) * img.quantity),
         0
       );
+      setIsArranging(false);
       return { previewImages, totalCanvasArea: totalPictureArea };
+
     }
 
     // --- Metadata-embedding path (PNG.js) ---
@@ -328,11 +349,11 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
       const { canvas, ctx, pageMaxY, pageMaxX } = page;
       // Trim pixel buffer to content bounds
       const prevImage = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      canvas.width  = page.pageMaxX + MARGIN;
+      canvas.width = page.pageMaxX + MARGIN;
       canvas.height = page.pageMaxY + MARGIN;
       ctx.putImageData(prevImage, 0, 0);
       // Enforce fixed width, dynamic height
-      canvas.style.width  = `${SHEET_WIDTH_IN}in`;
+      canvas.style.width = `${SHEET_WIDTH_IN}in`;
       canvas.style.height = `${canvas.height / DPI}in`;
       canvas.style.maxWidth = '100%';
       canvas.style.maxHeight = '100%';
@@ -368,16 +389,15 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
     );
     const rate = () => userRate;
     const totalCost = images.reduce((sum, img) => {
-      const width = roundHundredth(img.widthIn);
-      const height = roundHundredth(img.heightIn);
-      const area = width * height;
-      const quantity = img.quantity;
-      const unitCost = roundHundredth(area * rate());
-      const subtotal = roundHundredth(unitCost * quantity);
+      const widthHeight = Math.round((parseFloat(img.widthIn) * parseFloat(img.heightIn)) * 100) / 100;
+      const rateTotal = Math.round((widthHeight * rate()) * 100) / 100;
+      const quantityTotal = Math.round((rateTotal * img.quantity) * 100) / 100;
+
       console.log(
-        `📐 ${img.name || "Unnamed"}: ${width}in × ${height}in × ${quantity} × $${rate().toFixed(2)} = $${subtotal}`
+        `📐 ${img.name || "Unnamed"}: ${widthHeight}in² × $${rate().toFixed(2)} × ${img.quantity} = $${quantityTotal}`
       );
-      return roundHundredth(sum + subtotal);
+
+      return Math.round((sum + quantityTotal) * 100) / 100;
     }, 0);
     console.log("Total Cost:", roundHundredth(totalCost));
     console.log("Total Square Inches:", totalPictureArea);
@@ -385,26 +405,37 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
   };
 
 
+  let arrangeCooldown = false;
   useImperativeHandle(ref, () => ({
     arrange: async () => {
-      const { previewImages, totalCanvasArea } = await arrangeAllPages(false);
+      if (arrangeCooldown) return;
+      arrangeCooldown = true;
+      setIsArranging(true); // Show loading overlay immediately
+
+      setTimeout(() => {
+        arrangeCooldown = false;
+      }, 1000); // 1 second cooldown
+
+      const { previewImages, totalCanvasArea } = await new Promise((resolve) => {
+        debounceArrangeAllPages(async () => {
+          const result = await arrangeAllPages(false);
+          resolve(result);
+        });
+      });
+
       const totalPictureArea = images.reduce(
         (sum, img) => sum + (parseFloat(img.widthIn.toFixed(2)) * parseFloat(img.heightIn.toFixed(2)) * img.quantity),
         0
       );
       const rate = () => userRate;
       const totalCost = images.reduce((sum, img) => {
-        const width = roundHundredth(img.widthIn);
-        const height = roundHundredth(img.heightIn);
-        const area = width * height;
-        const quantity = img.quantity;
-        const unitCost = roundHundredth(area * rate());
-        const subtotal = roundHundredth(unitCost * quantity);
-        console.log(
-          `📐 ${img.name || "Unnamed"}: ${width}in × ${height}in × ${quantity} × $${rate().toFixed(2)} = $${subtotal}`
-        );
-        return roundHundredth(sum + subtotal);
+        const widthHeight = Math.round((parseFloat(img.widthIn) * parseFloat(img.heightIn)) * 100) / 100;
+        const rateTotal = Math.round((widthHeight * rate()) * 100) / 100;
+        const quantityTotal = Math.round((rateTotal * img.quantity) * 100) / 100;
+
+        return Math.round((sum + quantityTotal) * 100) / 100;
       }, 0);
+
       if (typeof onPreviewGenerated === "function") {
         const totalImages = previewImages.length;
         const pictures = images.map((img) => ({
@@ -412,6 +443,7 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
           widthIn: img.widthIn.toFixed(2),
           heightIn: img.heightIn.toFixed(2),
           name: img.name || "Unnamed",
+          file: img.src,
         }));
         const payload = {
           previewImages,
@@ -422,8 +454,11 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
           images,
           pictures,
         };
+        console.log("Sending payload to checkout:", payload);
         onPreviewGenerated(payload);
       }
+      // Do not remove: ensure overlay is hidden after drawing
+      setIsArranging(false);
     },
     exportArrange: async () => {
       // Export with PNG.js metadata embedding
@@ -433,51 +468,32 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
 
   return (
     <Box sx={{ display: 'flex', alignItems: 'flex-start' }}>
+      {isArranging && (
+        <Box sx={{
+          position: "fixed",
+          top: 0,
+          left: 0,
+          width: "100vw",
+          height: "100vh",
+          backgroundColor: "rgba(76, 175, 80, 0.8)",
+          zIndex: 5000,
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "center",
+          alignItems: "center"
+        }}>
+          <img src={"/logo2.png"} alt="Logo" style={{ width: 120, marginBottom: 20 }} />
+          <CircularProgress size={60} style={{ color: "white" }} />
+        </Box>
+      )}
       <ImageControlPanel
         images={images}
         setImages={setImages}
         onImageSizeChange={handleImageSizeChange}
         onArrangeClick={async () => {
-          const { previewImages, totalCanvasArea } = await arrangeAllPages(false);
-          // Calculate total area of all images (square inches)
-          const totalPictureArea = images.reduce(
-            (sum, img) => sum + (parseFloat(img.widthIn.toFixed(2)) * parseFloat(img.heightIn.toFixed(2)) * img.quantity),
-            0
-          );
-          const rate = () => userRate;
-          const totalCost = images.reduce((sum, img) => {
-            const width = roundHundredth(img.widthIn);
-            const height = roundHundredth(img.heightIn);
-            const area = width * height;
-            const quantity = img.quantity;
-            const unitCost = roundHundredth(area * rate());
-            const subtotal = roundHundredth(unitCost * quantity);
-            console.log(
-              `📐 ${img.name || "Unnamed"}: ${width}in × ${height}in × ${quantity} × $${rate().toFixed(2)} = $${subtotal}`
-            );
-            return roundHundredth(sum + subtotal);
-          }, 0);
-          if (typeof onPreviewGenerated === "function") {
-            const totalImages = previewImages.length; // Number of sheets
-            // Compute distinct picture counts with dimensions
-            const pictures = images.map((img) => ({
-              quantity: img.quantity,
-              widthIn: img.widthIn.toFixed(2),
-              heightIn: img.heightIn.toFixed(2),
-              name: img.name || "Unnamed",
-              file: img.src,
-            }));
-            const payload = {
-              previewImages,
-              totalCanvasArea,
-              totalPictureArea,
-              totalCost: roundHundredth(totalCost),
-              totalImages,
-              images,
-              pictures,
-            };
-            console.log("Sending payload to checkout:", payload);
-            onPreviewGenerated(payload);
+          setIsArranging(true); // Ensure overlay shows immediately
+          if (ref.current?.arrange) {
+            await ref.current.arrange();
           }
         }}
       />
@@ -492,15 +508,15 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
                 // Update maxWidth/maxHeight to match scaled preview
                 maxWidth: `${SHEET_WIDTH_IN * DPI * 0.15}px`,
                 maxHeight: `${SHEET_HEIGHT_IN * DPI * 0.15}px`,
-    backgroundImage: `
+                backgroundImage: `
       linear-gradient(45deg, #ccc 21%, transparent 25%),
       linear-gradient(-45deg, #ccc 25%, transparent 25%),
       linear-gradient(45deg, transparent 75%, #ccc 75%),
       linear-gradient(-45deg, transparent 75%, #ccc 75%)
     `,
-  backgroundSize: "20px 20px",
-    backgroundPosition: "0 0, 0 10px, 10px -10px, -10px 0px",
-  }}
+                backgroundSize: "20px 20px",
+                backgroundPosition: "0 0, 0 10px, 10px -10px, -10px 0px",
+              }}
             >
               <canvas
                 ref={(el) => {
@@ -551,7 +567,7 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
                 }
                 disabled={currentPageIndex >= pageCanvases.length - 1}
                 sx={{
-                  border: currentPageIndex >= pageCanvases.length - 1 ? '2.5px solid #aaa' :'2.5px solid #A7C667',
+                  border: currentPageIndex >= pageCanvases.length - 1 ? '2.5px solid #aaa' : '2.5px solid #A7C667',
                   color: currentPageIndex >= pageCanvases.length - 1 ? '#aaa' : '#A7C667',
                   backgroundColor: currentPageIndex >= pageCanvases.length - 1 ? '#f2f2f2' : 'transparent',
                   borderRadius: '10px',
@@ -581,7 +597,7 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            zIndex: 9999,
+            zIndex: 99,
           }}
           onClick={() => setSelectedCanvas(null)}
         >

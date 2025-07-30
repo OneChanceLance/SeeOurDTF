@@ -117,18 +117,18 @@ exports.submitOrder = onRequest(
     if (!customerId || !Array.isArray(images)) {
       return res.status(400).json({ message: "Missing required fields" });
     }
-const generateUniqueId = async () => {
-  let exists = true;
-  let id = "";
-  const snapshot = await db.collection("orders").listDocuments();
-  const usedIds = new Set(snapshot.map((doc) => doc.id));
-  while (exists) {
+    const generateUniqueId = async () => {
+      let exists = true;
+      let id = "";
+      const snapshot = await db.collection("orders").listDocuments();
+      const usedIds = new Set(snapshot.map((doc) => doc.id));
+      while (exists) {
 
-    id = Math.floor(10000000 + Math.random() * 90000000).toString();
-    exists = usedIds.has(id);
-  }
-  return id;
-};
+        id = Math.floor(10000000 + Math.random() * 90000000).toString();
+        exists = usedIds.has(id);
+      }
+      return id;
+    };
 
     setImmediate(async () => {
       try {
@@ -155,10 +155,34 @@ const generateUniqueId = async () => {
 
         await db.collection("orders").doc(orderId).update({ images });
 
+        // 📦 If this is a Net 30 order, add it to the stackedOrders collection
+        if (isNet30) {
+          try {
+            const stackedOrderRef = db.collection("stackedOrders").doc(userId);
+            const stackedOrderSnap = await stackedOrderRef.get();
+
+            if (stackedOrderSnap.exists) {
+              await stackedOrderRef.update({
+                orders: admin.firestore.FieldValue.arrayUnion(orderId),
+                lastUpdated: admin.firestore.FieldValue.serverTimestamp()
+              });
+            } else {
+              await stackedOrderRef.set({
+                orders: [orderId],
+                lastUpdated: admin.firestore.FieldValue.serverTimestamp()
+              });
+            }
+
+            console.log(`✅ Net 30 order ${orderId} added to stackedOrders for ${userId}`);
+          } catch (stackErr) {
+            console.error("❌ Failed to add Net 30 order to stackedOrders:", stackErr);
+          }
+        }
+
         // console.log("🖼️ Uploaded images result:", uploadedImages);
 
         console.log("🔍 Fetching user with ID:", userId);
-        
+
 
         let fbClientId, clientEmail, freshbooksToken;
 
@@ -249,8 +273,8 @@ const generateUniqueId = async () => {
               .update({ invoice: invoiceUrl });
             console.log("📎 Invoice URL attached to Firestore order");
             try {
-                    // Professionally styled confirmation email template
-                    const confirmationHtml = `
+              // Professionally styled confirmation email template
+              const confirmationHtml = `
                       <div style="font-family: 'Anek Latin', sans-serif; background-color: #f5f7fa; padding: 40px;">
                         <div style="max-width: 600px; margin: auto; background-color: white; border-radius: 10px; overflow: hidden; box-shadow: 0 5px 15px rgba(0,0,0,0.1);">
                           <div style="background-color: #1e1e2f; padding: 20px; text-align: center;">
@@ -269,15 +293,15 @@ const generateUniqueId = async () => {
                         </div>
                       </div>
                     `;
-                    await sendOrderConfirmationEmail({
-                      to: clientEmail,
-                      subject: `Your Order with See Our Designs is Confirmed!`,
-                      html: confirmationHtml
-                    });
-                    console.log("📧 Confirmation email sent to", clientEmail);
-                  } catch (emailErr) {
-                    console.error("❌ Failed to send confirmation email:", emailErr.stack || emailErr);
-                  }
+              await sendOrderConfirmationEmail({
+                to: clientEmail,
+                subject: `Your Order with See Our Designs is Confirmed!`,
+                html: confirmationHtml
+              });
+              console.log("📧 Confirmation email sent to", clientEmail);
+            } catch (emailErr) {
+              console.error("❌ Failed to send confirmation email:", emailErr.stack || emailErr);
+            }
           } catch (err) {
             console.error("❌ Error while creating FreshBooks invoice:", err.stack || err);
 
@@ -310,7 +334,7 @@ const generateUniqueId = async () => {
                   await db.collection("orders").doc(orderId).update({ invoice: invoiceUrl });
                   console.log("📎 Invoice URL attached after retry");
                   // Send confirmation email to client
-                  
+
                 } else {
                   throw new Error("Token refresh failed or no valid token returned.");
                 }

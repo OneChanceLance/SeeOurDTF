@@ -14,19 +14,13 @@ import { getAuth } from "firebase/auth";
 import { getDoc, doc, collection, getDocs, writeBatch, query, orderBy } from "firebase/firestore";
 import { db } from "../firebase"; // adjust path as needed
 import UsersPanel from "./UsersPanel"; // Import UsersPanel if needed
-import { People, Person } from "@mui/icons-material";
+import { AttachMoney, Delete, DeleteForever, People, Person } from "@mui/icons-material";
+import InvoicesPanel from "./InvoicesPanel";
 
-const theme = createTheme({
-  typography: {
-    fontFamily: '"Helvetica", "Arial", sans-serif',
-    fontWeightMedium: 500,
-    fontSize: 14,
-    
-  },
-});
 
 export default function OrdersPage() {
   const [orders, setOrders] = useState([]);
+  const [stackedOrders, setStackedOrders] = useState([]);
   const [selectedPage, setSelectedPage] = useState("admin");
   const [users, setUsers] = useState([]);
   const [isAuthorized, setIsAuthorized] = useState(null);
@@ -118,8 +112,8 @@ export default function OrdersPage() {
       }
       // Set up orders polling after auth state is determined
       return () => {
-  unsubscribe();
-};
+        unsubscribe();
+      };
     });
 
     return () => unsubscribe();
@@ -147,12 +141,84 @@ export default function OrdersPage() {
     fetchArtOrders();
   }, []);
 
-// Request notification permission on mount
-useEffect(() => {
-  if (Notification.permission !== "granted") {
-    Notification.requestPermission();
-  }
-}, []);
+  useEffect(() => {
+    const fetchUsers = async () => {
+      try {
+        const querySnapshot = await getDocs(collection(db, "users"));
+        const usersData = querySnapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        }));
+        // Sort users by last name (assuming name is "First Last")
+        usersData.sort((a, b) => {
+          const getLastName = name => (name || "").split(" ").slice(-1)[0].toLowerCase();
+          return getLastName(a.name).localeCompare(getLastName(b.name));
+        });
+        setUsers(usersData);
+      } catch (error) {
+        console.error("Error fetching users:", error);
+      }
+
+    };
+    fetchUsers()
+  }, []);
+
+  useEffect(() => {
+    const fetchOrders = async () => {
+      try {
+        const querySnapshot = await getDocs(collection(db, "orders"));
+        const orderData = querySnapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        }));
+        // Sort users by last name (assuming name is "First Last")
+        setOrders(orderData);
+      } catch (error) {
+        console.error("Error fetching orders:", error);
+      }
+
+    };
+    fetchOrders()
+  }, []);
+
+  useEffect(() => {
+    if (users.length === 0) return;
+
+    const fetchStackedOrders = async () => {
+      try {
+        const snapshot = await getDocs(collection(db, "stackedOrders"));
+        const stacked = snapshot.docs.map((docSnap) => {
+          const orderData = docSnap.data();
+          const userData = users.find((u) => u.id === docSnap.id) || null;
+
+          const customerName =
+            userData?.freshbooksClientId?.organization ||
+            `${userData?.firstName || ""} ${userData?.lastName || ""}`.trim() ||
+            "Unnamed Customer";
+
+          return {
+            id: docSnap.id,
+            customerName,
+            ...orderData,
+          };
+        });
+
+        console.log("📦 Fetched stacked orders:", stacked);
+        setStackedOrders(stacked);
+      } catch (error) {
+        console.error("❌ Failed to fetch stacked orders:", error);
+      }
+    };
+
+    fetchStackedOrders();
+  }, [users]);
+
+  // Request notification permission on mount
+  useEffect(() => {
+    if (Notification.permission !== "granted") {
+      Notification.requestPermission();
+    }
+  }, []);
 
   useEffect(() => {
     if (resetSelectedOrder) {
@@ -169,156 +235,159 @@ useEffect(() => {
   }
   if (isAuthorized === true) {
     return (
-      <ThemeProvider theme={theme}>
-        <CssBaseline />
-        <Box sx={{ display: "flex", height: "auto", bgcolor: "rgb(255,255,255)", zIndex: 5 }}>
-          <Box sx={{ width: 240, bgcolor: "rgb(255,255,255)", color: "white", p: 2, zIndex: 5}}>
-            <Box sx={{ display: "flex", flexDirection: "column", gap: 1, bgcolor: "rgb(255,255,255)", zIndex: 5 }}>
-              <Button
-                startIcon={<DashboardIcon />}
-                variant={selectedPage === "contained"}
-                onClick={() => setSelectedPage("admin")}
-                sx={{
-                  color: selectedPage === "admin" ? "white" : "#5A6872",
-                  borderColor: "#1e293b",
-                  mb: 1,
-                  fontWeight: "bold",
-                  fontFamily: "Anek Latin",
-                  fontSize: "1.2rem",
-                  backgroundColor: selectedPage === "admin" ? "#94C940" : "transparent",
-                   textTransform: "uppercase",
-                  justifyContent: "flex-start",
-                }}
-                fullWidth
-              >
-                Dashboard
-              </Button>
-              <Button
-                startIcon={<ReceiptLongIcon />}
-                variant={selectedPage === "contained"}
-                onClick={() => {
-                  setSelectedPage("orders");
-                  setupOrdersPolling();
-                  setResetSelectedOrder(true);
-                }}
-                sx={{
-                  color: selectedPage === "orders" ? "white" : "#5A6872",
-                  borderColor: "#1e293b",
-                  mb: 1,
-                  fontWeight: "bold",
-                  fontFamily: "Anek Latin",
-                  fontSize: "1.2rem",
-                  backgroundColor: selectedPage === "orders" ? "#94C940" : "transparent",
-                  textTransform: "uppercase",
-                  justifyContent: "flex-start",
-                }}
-                fullWidth
-              >
-                DTF Orders
-                {newOrderCount > 0 && (
-                  <Chip
-                    label={newOrderCount}
-                    size="small"
-                    sx={{
-                      ml: 1,
-                      backgroundColor: "rgb(237, 112, 112)",
-                      color: "white",
-                      fontWeight: "bold"
-                    }}
-                  />
-                )}
-              </Button>
-              <Button
-                startIcon={<ImageIcon />}
-                variant={selectedPage === "contained"}
-                onClick={() => setSelectedPage("images")}
-                sx={{
-                  color: selectedPage === "images" ? "white" : "#5A6872",
-                  borderColor: "#1e293b",
-                  mb: 1,
-                  fontWeight: "bold",
-                  fontFamily: "Anek Latin",
-                  fontSize: "1.2rem",
-                  backgroundColor: selectedPage === "images" ? "#94C940" : "transparent",
-                   textTransform: "uppercase",
-                  justifyContent: "flex-start",
-                }}
-                fullWidth
-              >
-                Art Orders
-                {newArtOrderCount > 0 && (
-                  <Chip
-                    label={newArtOrderCount}
-                    size="small"
-                    sx={{
-                      ml: 1,
-                      backgroundColor: "rgb(237, 112, 112)",
-                      color: "white",
-                      fontWeight: "bold"
-                    }}
-                  />
-                )}
-              </Button>
-              <Button
-                startIcon={<People />}
-                variant={selectedPage === "contained"}
-                onClick={() => setSelectedPage("users")}
-                sx={{
-                  color: selectedPage === "users" ? "white" : "#5A6872",
-                  borderColor: "#1e293b",
-                  mb: 1,
-                  fontWeight: "bold",
-                  fontFamily: "Anek Latin",
-                  fontSize: "1.2rem",
-                  backgroundColor: selectedPage === "users" ? "#94C940" : "transparent",
-                  textTransform: "uppercase",
-                  justifyContent: "flex-start",
-                }}
-                fullWidth
-              >
-                Clients
-              </Button>
-              <Button
-                startIcon={<ReceiptLongIcon />}
-                variant={selectedPage === "contained"}
-                onClick={deleteAllOrders}
-                sx={{
-                  color: "rgb(221, 38, 38)",
-                  borderColor: "#1e293b",
-                  fontWeight: "bold",
-                  fontFamily: "Anek Latin",
-                  fontSize: "1rem",
-                  textTransform: "uppercase",
-                  justifyContent: "flex-start",
-                  mt: 2,
-                }}
-                fullWidth
-              >
-                Delete All Orders
-              </Button>
-            </Box>
-          </Box>
-
-          <Box sx={{ flexGrow: 1, p: 3 }}>
-            {selectedPage === "admin" && (
-              <Box>
-                <AdminPanel />
-              </Box>
-            )}
-            {selectedPage === "orders" && (
-              <OrdersPanel
-                key="orders-panel"
-                orders={orders}
-                users={users}
-                fetchOrders={setupOrdersPolling}
-                resetSelectedOrder={resetSelectedOrder}
-              />
-            )}
-            {selectedPage === "images" && <ImagesPanel />}
-            {selectedPage === "users" && <UsersPanel />}
+      <Box sx={{ display: "flex", height: "auto", bgcolor: "rgb(255,255,255)", zIndex: 5, maxWidth: '90%', margin: '0 auto' }}>
+        <Box sx={{ width: 240, bgcolor: "rgb(255,255,255)", color: "white", p: 2, zIndex: 5 }}>
+          <Box sx={{ display: "flex", flexDirection: "column", gap: 1, bgcolor: "rgb(255,255,255)", zIndex: 5 }}>
+            <Button
+              startIcon={<DashboardIcon />}
+              variant={selectedPage === "contained"}
+              onClick={() => setSelectedPage("admin")}
+              sx={{
+                color: selectedPage === "admin" ? "white" : "#5A6872",
+                borderColor: "#1e293b",
+                mb: 1,
+                fontWeight: "bold",
+                fontFamily: "Anek Latin",
+                fontSize: "1.2rem",
+                backgroundColor: selectedPage === "admin" ? "#94C940" : "transparent",
+                textTransform: "uppercase",
+                justifyContent: "flex-start",
+              }}
+              fullWidth
+            >
+              Dashboard
+            </Button>
+            <Button
+              startIcon={<ReceiptLongIcon />}
+              variant={selectedPage === "contained"}
+              onClick={() => {
+                setSelectedPage("orders");
+                setupOrdersPolling();
+                setResetSelectedOrder(true);
+              }}
+              sx={{
+                color: selectedPage === "orders" ? "white" : "#5A6872",
+                borderColor: "#1e293b",
+                mb: 1,
+                fontWeight: "bold",
+                fontFamily: "Anek Latin",
+                fontSize: "1.2rem",
+                backgroundColor: selectedPage === "orders" ? "#94C940" : "transparent",
+                textTransform: "uppercase",
+                justifyContent: "flex-start",
+              }}
+              fullWidth
+            >
+              DTF Orders
+              {newOrderCount > 0 && (
+                <Chip
+                  label={newOrderCount}
+                  size="small"
+                  sx={{
+                    ml: 1,
+                    backgroundColor: "rgb(237, 112, 112)",
+                    color: "white",
+                    fontWeight: "bold"
+                  }}
+                />
+              )}
+            </Button>
+            <Button
+              startIcon={<ImageIcon />}
+              variant={selectedPage === "contained"}
+              onClick={() => setSelectedPage("images")}
+              sx={{
+                color: selectedPage === "images" ? "white" : "#5A6872",
+                borderColor: "#1e293b",
+                mb: 1,
+                fontWeight: "bold",
+                fontFamily: "Anek Latin",
+                fontSize: "1.2rem",
+                backgroundColor: selectedPage === "images" ? "#94C940" : "transparent",
+                textTransform: "uppercase",
+                justifyContent: "flex-start",
+              }}
+              fullWidth
+            >
+              Art Orders
+              {newArtOrderCount > 0 && (
+                <Chip
+                  label={newArtOrderCount}
+                  size="small"
+                  sx={{
+                    ml: 1,
+                    backgroundColor: "rgb(237, 112, 112)",
+                    color: "white",
+                    fontWeight: "bold"
+                  }}
+                />
+              )}
+            </Button>
+            <Button
+              startIcon={<People />}
+              variant={selectedPage === "contained"}
+              onClick={() => setSelectedPage("users")}
+              sx={{
+                color: selectedPage === "users" ? "white" : "#5A6872",
+                borderColor: "#1e293b",
+                mb: 1,
+                fontWeight: "bold",
+                fontFamily: "Anek Latin",
+                fontSize: "1.2rem",
+                backgroundColor: selectedPage === "users" ? "#94C940" : "transparent",
+                textTransform: "uppercase",
+                justifyContent: "flex-start",
+              }}
+              fullWidth
+            >
+              Clients
+            </Button>
+            <Button
+              startIcon={<AttachMoney />}
+              variant={selectedPage === "contained"}
+              onClick={() => setSelectedPage("invoices")}
+              sx={{
+                color: selectedPage === "invoices" ? "white" : "#5A6872",
+                borderColor: "#1e293b",
+                mb: 1,
+                fontWeight: "bold",
+                fontFamily: "Anek Latin",
+                fontSize: "1.2rem",
+                backgroundColor: selectedPage === "invoices" ? "#94C940" : "transparent",
+                textTransform: "uppercase",
+                justifyContent: "flex-start",
+              }}
+              fullWidth
+            >
+              Invoices
+            </Button>
           </Box>
         </Box>
-      </ThemeProvider>
+
+        <Box sx={{ flexGrow: 1, p: 3, }}>
+          {selectedPage === "admin" && (
+            <Box>
+              <AdminPanel />
+            </Box>
+          )}
+          {selectedPage === "orders" && (
+            <OrdersPanel
+              key="orders-panel"
+              orders={orders}
+              users={users}
+              fetchOrders={setupOrdersPolling}
+              resetSelectedOrder={resetSelectedOrder}
+            />
+          )}
+          {selectedPage === "images" && <ImagesPanel />}
+          {selectedPage === "users" && <UsersPanel />}
+          {selectedPage === "invoices" && <InvoicesPanel
+            users={users}
+            stackedOrders={stackedOrders}
+            orders={orders}
+          />}
+        </Box>
+      </Box>
     );
   }
 }

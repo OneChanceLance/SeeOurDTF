@@ -247,7 +247,7 @@ function Navbar() {
             }}
           >
             <Box
-              sx={{ display: "flex", alignItems: "center", marginBottom: 1 }}
+              sx={{ display: "flex", alignItems: "center", marginTop: 1, marginBottom: 1 }}
             >
               <a href="/">
                 <img src={logo} alt="Logo" height="120" />

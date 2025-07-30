@@ -59,7 +59,7 @@ export const PAGE_MARGIN_IN = 0.25;
 export const PAGE_MARGIN_PX = PAGE_MARGIN_IN * (typeof DPI_X !== 'undefined' ? DPI_X : DPI);
 
 // Pixel padding between images
-export const IMAGE_PADDING_PX = 10;
+export const IMAGE_PADDING_PX = 15;
 export const IMAGE_GAP_PX = 10;
 
 // ============================

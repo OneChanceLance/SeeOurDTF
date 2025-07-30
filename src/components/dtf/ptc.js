@@ -1,11 +1,19 @@
 import React from 'react';
 import { Button } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
+import { auth } from '../../firebase'; 
 
 export default function ProceedToCheckout({ images, previewImages, totalCanvasArea, totalCost, totalImages, pictures }) {
   const navigate = useNavigate();
+  const params = new URLSearchParams(window.location.search);
+  const sessionId = params.get('sessionId');
 
   const handleCheckout = () => {
+    if (!auth.currentUser) {
+      const returnUrl = window.location.href;
+      navigate(`/login?returnUrl=${encodeURIComponent(returnUrl)}`);
+      return;
+    }
     console.log("Total cost:", totalCost);
     console.log("images:", images);
     console.log("previewImages:", previewImages);
@@ -26,7 +34,8 @@ export default function ProceedToCheckout({ images, previewImages, totalCanvasAr
       pictures,
     };
     console.log("Navigating to checkout with payload:", payload);
-    navigate('/checkout', { state: payload });
+    const checkoutPath = sessionId ? `/checkout?sessionId=${encodeURIComponent(sessionId)}` : '/checkout';
+    navigate(checkoutPath, { state: payload });
   };
 
   return (

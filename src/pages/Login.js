@@ -23,6 +23,9 @@ function Login() {
   const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
 
+  const params = new URLSearchParams(window.location.search);
+  const returnUrl = params.get('returnUrl');
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -52,24 +55,25 @@ function Login() {
           }
         }
 
-        const params = new URLSearchParams(window.location.search);
-        const redirectPath = params.get('redirect');
-        if (redirectPath) {
-          navigate(redirectPath);
-        } else {
-          navigate('/');
+        const destination = returnUrl || '/';
+        if (destination.startsWith('http')) {
+          window.location.href = destination;
+          setIsLoading(false);
+          return;
         }
+        navigate(destination);
       } else {
         const userCredential = await createUserWithEmailAndPassword(auth, email, password);
         const token = await userCredential.user.getIdToken();
         localStorage.setItem('token', token);
-        const params = new URLSearchParams(window.location.search);
-        const redirectPath = params.get('redirect');
-        if (redirectPath) {
-          navigate(redirectPath);
-        } else {
-          navigate('/');
+
+        const destination = returnUrl || '/';
+        if (destination.startsWith('http')) {
+          window.location.href = destination;
+          setIsLoading(false);
+          return;
         }
+        navigate(destination);
       }
     } catch (err) {
       setError(err.message);
@@ -230,7 +234,7 @@ function Login() {
                 }}
               >
                 Don't have an account?
-                <Button component={Link} to="/signup" sx={{ m: 0, color: 'rgb(167, 198, 103)' }}>
+                <Button component={Link} to={returnUrl ? `/signup?returnUrl=${encodeURIComponent(returnUrl)}` : "/signup"} sx={{ m: 0, color: 'rgb(167, 198, 103)' }}>
                   Sign Up
                 </Button>
                 to save your information for fast reorders!
@@ -373,7 +377,7 @@ function Login() {
                 }}
               >
                 Don't have an account?
-                <Button component={Link} to="/signup" sx={{ m: 0, color: 'rgb(167, 198, 103)' }}>
+                <Button component={Link} to={returnUrl ? `/signup?returnUrl=${encodeURIComponent(returnUrl)}` : "/signup"} sx={{ m: 0, color: 'rgb(167, 198, 103)' }}>
                   Sign Up
                 </Button>
                 to save your information for fast reorders!

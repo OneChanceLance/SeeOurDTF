@@ -22,6 +22,7 @@ export default function ImageConfig({
         backgroundColor: "#f5f5f5",
         boxShadow: "none",
         maxHeight: "auto",
+
       }}
     >
       <CardContent
@@ -29,6 +30,7 @@ export default function ImageConfig({
           display: "flex",
           alignContent: "center",
           justifyContent: "center",
+          
         }}
       >
         <Box
@@ -38,6 +40,7 @@ export default function ImageConfig({
             gap: 3,
             alignItems: "center",
             justifyContent: "left",
+                    marginTop: '1rem'
           }}
         >
           <img

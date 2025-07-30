@@ -5,10 +5,18 @@ import { Navigate } from "react-router-dom";
 import ArtButton from "../components/Home/ArtButton";
 import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
+import { Check, CheckBoxRounded, Star, StarRounded } from "@mui/icons-material";
 
 export default function HomePage() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
+
+  const [showWhatsNew, setShowWhatsNew] = useState(false);
+
+  useEffect(() => {
+    const hasSeen = localStorage.getItem("sodtf-whats-new-v1");
+    if (!hasSeen) setShowWhatsNew(true);
+  }, []);
 
   return (
     <div
@@ -19,6 +27,126 @@ export default function HomePage() {
         maxWidth: "100vw",
       }}
     >
+      {showWhatsNew && (
+        <div
+          style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            width: "100vw",
+            height: "100vh",
+            backgroundColor: "rgba(0,0,0,0.75)",
+            zIndex: 2000,
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            fontFamily: "Anek Latin",
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: "#fff",
+              border: "33x solid #94C940",
+              padding: "2rem",
+              paddingTop: 0,
+              borderRadius: "12px",
+              color: "#5A6872",
+              maxWidth: "90%",
+              textAlign: "center",
+              boxShadow: "0 0 20px rgba(0,0,0,0.3)",
+            }}
+          >
+            <h2
+              style={{
+                fontSize: "2rem",
+                marginBottom: "1rem",
+
+                color: "#5A6872",
+              }}
+            >
+              What’s New?
+            </h2>
+            <div
+              style={{
+                fontSize: "1.2rem",
+
+                marginBottom: "1rem",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  marginBottom: "0.5rem",
+                }}
+              >
+                <StarRounded style={{ marginRight: "0.5rem" }} />
+                <span>
+                  You can now drag and drop images onto the design portal!
+                </span>
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  marginBottom: "0.5rem",
+                }}
+              >
+                <StarRounded style={{ marginRight: "0.5rem" }} />
+                <span>
+                  You can now go back to the sheet builder from checkout.
+                </span>
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  marginBottom: "0.5rem",
+                }}
+              >
+                <StarRounded style={{ marginRight: "0.5rem" }} />
+                <span>Click on previews to enlarge them in a new viewer.</span>
+              </div>
+                            <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  marginBottom: "0.5rem",
+                }}
+              >
+                <StarRounded style={{ marginRight: "0.5rem" }} />
+                <span>New DTF image arranging logic.</span>
+              </div>
+              <div style={{ display: "flex", alignItems: "center" }}>
+                <StarRounded style={{ marginRight: "0.5rem" }} />
+                <span>And more improvements under the hood!</span>
+              </div>
+            </div>
+
+            <button
+              onClick={() => {
+                localStorage.setItem("sodtf-whats-new-v1", "true");
+                setShowWhatsNew(false);
+              }}
+              style={{
+                backgroundColor: "#94C940",
+                color: "white",
+                border: "none",
+                padding: "0.75rem 1.5rem",
+                fontSize: "1.2rem",
+                borderRadius: "8px",
+                cursor: "pointer",
+                fontFamily: "Anek Latin",
+              }}
+            >
+              Okay
+            </button>
+                        <div style={{ display: "flex", alignItems: "center", margin: '1rem', marginBottom: '-1rem', justifyContent: 'center' }}>
+              <span>Please forward any suggestions & bugs to <span style={{color: '#94C940'}}>cs@seeourdesigns.com</span>.</span>
+            </div>
+          </div>
+        </div>
+      )}
       {isMobile ? (
         <div>
           <Banner />
@@ -70,7 +198,6 @@ export default function HomePage() {
                   href="/dtf-sheet-builder"
                   style={{
                     borderBottom: "2px solid #94C940",
-
                     color: "inherit",
                     textDecoration: "none",
                     display: "inline-block",
@@ -331,10 +458,22 @@ export default function HomePage() {
               <h2 style={{ color: "#fff", fontSize: "2rem" }}>
                 Business Hours
               </h2>
-              <p style={{ color: "#fff", fontSize: "1.5rem", marginBottom: "0.1rem" }}>
+              <p
+                style={{
+                  color: "#fff",
+                  fontSize: "1.5rem",
+                  marginBottom: "0.1rem",
+                }}
+              >
                 Monday-Friday: 9am - 5pm
               </p>
-              <p style={{ color: "#fff", fontSize: "1.5rem", marginTop: "0.1rem"  }}>
+              <p
+                style={{
+                  color: "#fff",
+                  fontSize: "1.5rem",
+                  marginTop: "0.1rem",
+                }}
+              >
                 Saturday and Sunday: CLOSED
               </p>
             </div>
