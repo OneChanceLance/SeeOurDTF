@@ -137,6 +137,35 @@ async function getFreshBooksInvoicePdfUrl(invoiceId, userId, freshbooksToken, fr
 }
 
 /**
+ * Downloads the PDF for a given FreshBooks invoice and uploads it under consolidatedInvoices.
+ * Returns the public URL of the uploaded PDF.
+ */
+async function getConsolidatedInvoicePdfUrl(invoiceId, userId, freshbooksToken, freshbooksAccountId) {
+  // Download PDF from FreshBooks
+  const pdfDownloadUrl = `https://api.freshbooks.com/accounting/account/${freshbooksAccountId}/invoices/invoices/${invoiceId}/pdf`;
+  const pdfRes = await fetch(pdfDownloadUrl, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${freshbooksToken}`,
+      Accept: "application/pdf",
+    },
+  });
+  if (!pdfRes.ok) {
+    throw new Error(`Failed to fetch consolidated invoice PDF: ${await pdfRes.text()}`);
+  }
+  const pdfBuffer = await pdfRes.buffer();
+  // Upload to Firebase Storage under consolidatedInvoices/{userId}/{invoiceId}.pdf
+  const storage = getStorage();
+  const bucket = storage.bucket();
+  const destFile = bucket.file(`consolidatedInvoices/${userId}/${invoiceId}.pdf`);
+  await destFile.save(pdfBuffer, {
+    metadata: { contentType: "application/pdf" },
+    public: true,
+  });
+  return `https://storage.googleapis.com/${bucket.name}/consolidatedInvoices/${userId}/${invoiceId}.pdf`;
+}
+
+/**
  * Deletes a FreshBooks invoice.
  */
 async function deleteFreshBooksInvoice(invoiceId, freshbooksToken, freshbooksAccountId) {
@@ -333,10 +362,15 @@ async function createAndSendInvoice({
   return { invoiceId, pdfUrl };
 }
 
+// server/functions/index.js
+
+
+
 module.exports = {
   createAndSendInvoice,
   getFreshBooksAuth,
   createTemporaryInvoice,
   getFreshBooksInvoicePdfUrl,
-  deleteFreshBooksInvoice
+  deleteFreshBooksInvoice,
+  getConsolidatedInvoicePdfUrl
 };

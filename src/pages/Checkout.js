@@ -61,35 +61,44 @@ const Checkout = () => {
   const [errorMessage, setErrorMessage] = useState('');
   const [paymentRequest, setPaymentRequest] = useState(null);
   const [paymentRequestSupported, setPaymentRequestSupported] = useState(false);
-      const [authLoaded, setAuthLoaded] = useState(false);
+  const [authLoaded, setAuthLoaded] = useState(false);
 
   // Ref to track if Stripe elements have been mounted
   const stripeElementsMounted = useRef(false);
 
+  function roundMoney(value) {
+    const thousandths = Math.floor((value * 1000) % 10);
+    if (thousandths >= 5) {
+      return Math.ceil(value * 100) / 100; // round up
+    } else {
+      return Math.floor(value * 100) / 100; // round down
+    }
+  }
+
   // Fetch user discount on mount, but wait for auth.currentUser to be defined
 
   React.useEffect(() => {
-  const mountCardElements = () => {
-    if (!stripe || !elements || stripeElementsMounted.current) return;
-    stripeElementsMounted.current = true;
+    const mountCardElements = () => {
+      if (!stripe || !elements || stripeElementsMounted.current) return;
+      stripeElementsMounted.current = true;
 
-    const cardNumber = elements.create('cardNumber');
-    const cardExpiry = elements.create('cardExpiry');
-    const cardCvc = elements.create('cardCvc');
-    const postalCode = elements.create('postalCode');
+      const cardNumber = elements.create('cardNumber');
+      const cardExpiry = elements.create('cardExpiry');
+      const cardCvc = elements.create('cardCvc');
+      const postalCode = elements.create('postalCode');
 
-    cardNumber.mount('#card-number');
-    cardExpiry.mount('#card-expiry');
-    cardCvc.mount('#card-cvc');
-    postalCode.mount('#card-zip');
-  };
+      cardNumber.mount('#card-number');
+      cardExpiry.mount('#card-expiry');
+      cardCvc.mount('#card-cvc');
+      postalCode.mount('#card-zip');
+    };
 
-  if (!net30Approved && authLoaded) {
-    setTimeout(() => {
-      mountCardElements();
-    }, 0);
-  }
-}, [stripe, elements, authLoaded, net30Approved]);
+    if (!net30Approved && authLoaded) {
+      setTimeout(() => {
+        mountCardElements();
+      }, 0);
+    }
+  }, [stripe, elements, authLoaded, net30Approved]);
 
   React.useEffect(() => {
     const waitForAuth = async () => {
@@ -108,7 +117,7 @@ const Checkout = () => {
         const chargeStripeFee = data?.stripeFee ?? true;
         setChargeStripeFee(chargeStripeFee);
         console.log("📦 Loaded user data:", data);
-              setAuthLoaded(true);
+        setAuthLoaded(true);
 
       }
     };
@@ -244,14 +253,23 @@ const Checkout = () => {
     console.log("✅ net30Approved:", net30Approved);
     if (net30Approved) {
       // Use state.totalCost for pictureSubtotal
+
+
       const pictureSubtotal = state.totalCost || 0;
       console.log("💸 Subtotal before discount:", pictureSubtotal);
-      // Match invoice rounding: truncate unit totals, then always round up the stripe fee
-      const localSubtotal = Math.floor(pictureSubtotal * 100) / 100;
+
+      // Apply thousandths rounding to subtotal
+      const localSubtotal = roundMoney(pictureSubtotal);
       console.log("🔻 Subtotal:", localSubtotal);
-      const stripeFee = chargeStripeFee ? Math.ceil(localSubtotal * 0.03 * 100) / 100 : 0;
+
+      // Apply thousandths rounding to stripe fee
+      const stripeFee = chargeStripeFee
+        ? roundMoney(localSubtotal * 0.03)
+        : 0;
       console.log("💳 Stripe fee included?", chargeStripeFee, "→ Stripe fee:", stripeFee);
-      const localTotal = Math.floor((localSubtotal + stripeFee) * 100) / 100;
+
+      // Apply thousandths rounding to final total
+      const localTotal = roundMoney(localSubtotal + stripeFee);
       console.log("🧮 Stripe Total (subtotal + stripeFee):", localTotal);
       console.log("🧮 Net 30 Total:", localTotal);
 
@@ -295,15 +313,22 @@ const Checkout = () => {
 
     try {
       // Use state.totalCost for pictureSubtotal
-      const pictureSubtotal = state.totalCost;
+      const pictureSubtotal = state.totalCost || 0;
       console.log("💸 Subtotal before discount:", pictureSubtotal);
-      // Match invoice rounding: truncate unit totals, then always round up the stripe fee
-      const localSubtotal = Math.floor(pictureSubtotal * 100) / 100;
+
+      // Apply thousandths rounding to subtotal
+      const localSubtotal = roundMoney(pictureSubtotal);
       console.log("🔻 Subtotal:", localSubtotal);
-      const stripeFee = chargeStripeFee ? Math.ceil(localSubtotal * 0.03 * 100) / 100 : 0;
+
+      // Apply thousandths rounding to stripe fee (only if enabled)
+      const stripeFee = chargeStripeFee ? roundMoney(localSubtotal * 0.03) : 0;
       console.log("💳 Stripe fee included?", chargeStripeFee, "→ Stripe fee:", stripeFee);
-      const localTotal = Math.floor((localSubtotal + stripeFee) * 100) / 100;
+
+      // Apply thousandths rounding to final total
+      const localTotal = roundMoney(localSubtotal + stripeFee);
       console.log("🧮 Stripe Total (subtotal + stripeFee):", localTotal);
+
+      // Log structured breakdown
       console.log("💰 Calculated totals:", {
         subtotal: localSubtotal,
         stripeFee,
@@ -583,7 +608,7 @@ const Checkout = () => {
         <div>
           <h1>Order Summary</h1>
         </div>
-<Divider sx={{ my: -4, color: '#5A6872' }}></Divider>
+        <Divider sx={{ my: -4, color: '#5A6872' }}></Divider>
         <Grid container spacing={2} sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between' }}>
           <Box sx={{ flex: 1, minWidth: 300 }}>
             <Box sx={{
@@ -598,9 +623,8 @@ const Checkout = () => {
               <p>
                 Cost per Square Inch: ${costPerInch.toFixed(2)}
               </p>
-
               {chargeStripeFee && (
-                <p>Stripe Fee: ${(state.totalCost * 0.03).toFixed(2)}</p>
+                <p>Stripe Fee: ${roundMoney(state.totalCost * 0.03).toFixed(2)}</p>
               )}
 
               <Box>
@@ -685,7 +709,7 @@ const Checkout = () => {
 
           {!authLoaded && (
             <Box sx={{ flex: 1, minWidth: 300, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-              <CircularProgress size={48}  sx={{ color: '#94C940' }} />
+              <CircularProgress size={48} sx={{ color: '#94C940' }} />
             </Box>
           )}
 

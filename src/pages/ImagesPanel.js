@@ -151,154 +151,159 @@ export default function ImagesPanel() {
   };
 
   return (
-    <Box
-      sx={{
-        display: 'flex',
-        flexDirection: 'row',
-        width: '100%',
-        overflow: 'hidden',
-        position: 'relative',
-        minHeight: '70vh'
-      }}
-    >
-      {/* Order List Panel */}
-
+    <>
       <Box
         sx={{
+          display: 'flex',
+          flexDirection: 'row',
           width: '100%',
-          maxWidth: 800,
-          px: 2,
-          pt: 4,
-          overflowY: 'auto',
-          maxHeight: 'calc(80vh - 100px)',
-          flexShrink: 0,
+          overflow: 'hidden',
+          position: 'relative',
+          minHeight: '70vh'
         }}
       >
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mb: 2, px: 2 }}>
-          <input
-            type="text"
-            placeholder="Search by Order ID"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #ccc', fontFamily: 'Anek Latin' }}
-          />
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #ccc', fontFamily: 'Anek Latin' }}
-          >
-            <option value="">All Statuses</option>
-            <option value="Pending">Pending</option>
-            <option value="Due">Due</option>
-            <option value="Downloaded">Downloaded</option>
-            <option value="Completed">Completed</option>
-            <option value="Cancelled">Cancelled</option>
-          </select>
-          <select
-            value={sortOption}
-            onChange={(e) => setSortOption(e.target.value)}
-            style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #ccc', fontFamily: 'Anek Latin' }}
-          >
-            <option value="desc">Newest First</option>
-            <option value="asc">Oldest First</option>
-          </select>
-        </Box>
-        {[...artOrders]
-          .filter(order =>
-            order.id.toLowerCase().includes(searchTerm.toLowerCase()) &&
-            (statusFilter ? order.status === statusFilter : true)
-          )
-          .sort((a, b) => {
-            const aDate = a.createdAt?.toDate?.() ?? new Date(0);
-            const bDate = b.createdAt?.toDate?.() ?? new Date(0);
-            return sortOption === 'desc' ? bDate - aDate : aDate - bDate;
-          })
-          .map(order => (
-            <Paper
-              key={order.id}
-              elevation={4}
-              sx={{
-                p: 2,
-                borderRadius: 2,
-                background: '#ffffff',
-                border: '1px solid #e0e0e0',
-                boxShadow: '0 2px 6px rgba(0,0,0,0.06)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 1.5,
-                mb: 2,
-                cursor: 'pointer'
-              }}
-              onClick={() => handleOpenDetails(order)}
-            >
-              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                  <ReceiptIcon sx={{ mr: 1, color: '#5A6872' }} />
-                  <Box>
-                    <Typography fontWeight="500" color="#333">
-                      Service ID: {order.id.slice(0, 8)}
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ ml: 0.5, textAlign: 'left' }}>
-                      Customer: {order.customerName || order.customerId || 'Unknown Customer'}
-                    </Typography>
-                  </Box>
-                </Box>
-                <Chip
-                  label={order.status}
-                  color={
-                    order.status === 'Completed'
-                      ? 'success'
-                      : order.status === 'In Progress'
-                        ? 'info'
-                        : 'error'
-                  }
-                  sx={{ fontWeight: 600, fontSize: '0.75rem' }}
-                />
-              </Box>
+        {/* Order List Panel */}
 
-              <Divider />
-
-              <Grid container spacing={1} flex={"space-between"} justifyContent="space-between">
-                <Grid item xs={12} sm={6}>
-                  <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                    <CalendarTodayIcon fontSize="small" sx={{ mr: 1, color: '#5A6872' }} />
-                    <Typography variant="body2" color="text.secondary">
-                      {order.createdAt?.toDate?.().toLocaleString([], {
-                        dateStyle: 'medium',
-                        timeStyle: 'short'
-                      }) || 'Unknown date'}
-                    </Typography>
-                  </Box>
-                </Grid>
-
-                <Grid item xs={12}>
-                  <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                    <InventoryIcon fontSize="small" sx={{ mr: 1, color: '#5A6872' }} />
-                    <Typography variant="body2">
-                      Items: {order.attachments?.length || "N/A"}
-                    </Typography>
-                  </Box>
-                </Grid>
-
-              </Grid>
-            </Paper>
-          ))}
-        <Dialog open={!!previewImage} onClose={() => setPreviewImage(null)} maxWidth="md">
-          <DialogContent sx={{ p: 0 }}>
-            <img
-              src={previewImage}
-              alt="Preview"
-              style={{
-                maxHeight: '90vh',
-                width: 'auto',
-                display: 'block',
-                margin: '0 auto',
-                borderRadius: '8px'
-              }}
+        <Box
+          sx={{
+            width: '100%',
+            maxWidth: 800,
+            px: 2,
+            pt: 4,
+            overflowY: 'auto',
+            maxHeight: 'calc(80vh - 100px)',
+            flexShrink: 0,
+          }}
+        >
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mb: 2, px: 2 }}>
+            <input
+              type="text"
+              placeholder="Search by Order ID"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #ccc', fontFamily: 'Anek Latin' }}
             />
-          </DialogContent>
-        </Dialog>
-        {selectedOrder && (
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #ccc', fontFamily: 'Anek Latin' }}
+            >
+              <option value="">All Statuses</option>
+              <option value="Pending">Pending</option>
+              <option value="Due">Due</option>
+              <option value="Downloaded">Downloaded</option>
+              <option value="Completed">Completed</option>
+              <option value="Cancelled">Cancelled</option>
+            </select>
+            <select
+              value={sortOption}
+              onChange={(e) => setSortOption(e.target.value)}
+              style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #ccc', fontFamily: 'Anek Latin' }}
+            >
+              <option value="desc">Newest First</option>
+              <option value="asc">Oldest First</option>
+            </select>
+          </Box>
+          {[...artOrders]
+            .filter(order =>
+              order.id.toLowerCase().includes(searchTerm.toLowerCase()) &&
+              (statusFilter ? order.status === statusFilter : true)
+            )
+            .sort((a, b) => {
+              const aDate = a.createdAt?.toDate?.() ?? new Date(0);
+              const bDate = b.createdAt?.toDate?.() ?? new Date(0);
+              return sortOption === 'desc' ? bDate - aDate : aDate - bDate;
+            })
+            .map(order => (
+              <Paper
+                key={order.id}
+                elevation={4}
+                sx={{
+                  p: 2,
+                  borderRadius: 2,
+                  background: '#ffffff',
+                  border: '1px solid #e0e0e0',
+                  boxShadow: '0 2px 6px rgba(0,0,0,0.06)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 1.5,
+                  mb: 2,
+                  cursor: 'pointer'
+                }}
+                onClick={() => handleOpenDetails(order)}
+              >
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                    <ReceiptIcon sx={{ mr: 1, color: '#5A6872' }} />
+                    <Box>
+                      <Typography fontWeight="500" color="#333">
+                        Service ID: {order.id.slice(0, 8)}
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary" sx={{ ml: 0.5, textAlign: 'left' }}>
+                        Customer: {order.customerName || order.customerId || 'Unknown Customer'}
+                      </Typography>
+                    </Box>
+                  </Box>
+                  <Chip
+                    label={order.status}
+                    color={
+                      order.status === 'Completed'
+                        ? 'success'
+                        : order.status === 'In Progress'
+                          ? 'info'
+                          : 'error'
+                    }
+                    sx={{ fontWeight: 600, fontSize: '0.75rem' }}
+                  />
+                </Box>
+
+                <Divider />
+
+                <Grid container spacing={1} flex={"space-between"} justifyContent="space-between">
+                  <Grid item xs={12} sm={6}>
+                    <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                      <CalendarTodayIcon fontSize="small" sx={{ mr: 1, color: '#5A6872' }} />
+                      <Typography variant="body2" color="text.secondary">
+                        {order.createdAt?.toDate?.().toLocaleString([], {
+                          dateStyle: 'medium',
+                          timeStyle: 'short'
+                        }) || 'Unknown date'}
+                      </Typography>
+                    </Box>
+                  </Grid>
+
+                  <Grid item xs={12}>
+                    <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                      <InventoryIcon fontSize="small" sx={{ mr: 1, color: '#5A6872' }} />
+                      <Typography variant="body2">
+                        Items: {order.attachments?.length || "N/A"}
+                      </Typography>
+                    </Box>
+                  </Grid>
+
+                </Grid>
+              </Paper>
+            ))}
+          <Dialog open={!!previewImage} onClose={() => setPreviewImage(null)} maxWidth="md">
+            <DialogContent sx={{ p: 0 }}>
+              <img
+                src={previewImage}
+                alt="Preview"
+                style={{
+                  maxHeight: '90vh',
+                  width: 'auto',
+                  display: 'block',
+                  margin: '0 auto',
+                  borderRadius: '8px'
+                }}
+              />
+            </DialogContent>
+          </Dialog>
+
+        </Box>
+      </Box>
+      {
+        selectedOrder && (
           <OrderDetails
             selectedOrder={selectedOrder}
             setSelectedOrder={setSelectedOrder}
@@ -307,8 +312,8 @@ export default function ImagesPanel() {
             db={db}
             customerData={customerData}
           />
-        )}
-      </Box>
-    </Box>
-  );
+        )
+      }
+    </>
+  )
 }

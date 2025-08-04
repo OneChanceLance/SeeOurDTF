@@ -14,8 +14,7 @@ const ArtImageBox = ({
       key={index}
       style={{
         marginTop: "1rem",
-        minWidth: "200px",
-        maxWidth: "220px",
+        width: "180px",
         border: "2px solid #94C940",
         borderRadius: "8px",
         padding: "0.5rem",
@@ -30,7 +29,7 @@ const ArtImageBox = ({
         style={{ width: "100px", height: "auto" }}
       />
       <div style={{ flex: 1, marginTop: "0.5rem" }} />
-            <span>Custom Name</span>
+      <span>Custom Name</span>
       <TextField
         id={`name-input-${index}`}
         type="text"
@@ -44,9 +43,10 @@ const ArtImageBox = ({
           borderRadius: "6px",
           fontSize: "1rem",
           fontFamily: "Anek Latin",
-          "& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline": {
-            borderColor: "#94C940",
-          },
+          "& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline":
+            {
+              borderColor: "#94C940",
+            },
         }}
       />
       <span>Instructions</span>
@@ -55,7 +55,7 @@ const ArtImageBox = ({
         type="text"
         placeholder="Enter instructions"
         multiline
-        rows={5}
+        rows={3}
         value={instructionsValue}
         onChange={(e) => onInstructionsChange(index, e.target.value)}
         sx={{
@@ -63,10 +63,11 @@ const ArtImageBox = ({
           borderRadius: "6px",
           fontSize: "1rem",
           fontFamily: "Anek Latin",
-          "& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline": {
-            borderColor: "#94C940",
-            color: "#94C940"
-          },
+          "& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline":
+            {
+              borderColor: "#94C940",
+              color: "#94C940",
+            },
           "& .MuiInputBase-input": {
             textAlign: "left",
           },

@@ -13,22 +13,25 @@ import {
 import ReceiptIcon from "@mui/icons-material/Receipt";
 import CalendarTodayIcon from "@mui/icons-material/CalendarToday";
 import LocalAtmIcon from "@mui/icons-material/LocalAtm";
-import { auth } from '../../firebase';
+import { auth } from "../../firebase";
 import InventoryIcon from "@mui/icons-material/Inventory";
 import CloseIcon from "@mui/icons-material/Close";
-import { stripePromise } from '../../stripe';
+import { stripePromise } from "../../stripe";
 import Dialog from "@mui/material/Dialog";
 import DialogContent from "@mui/material/DialogContent";
 import ArtCard from "./artOrders/artCard";
+import { doc, updateDoc } from "firebase/firestore";
+import { db } from "../../firebase";
 
-
-
+// Set to true for test mode (pretend payments always succeed)
+const TEST_PAYMENT_SUCCESS = true;
 
 export default function ArtHistory({ userOrders }) {
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [previewImage, setPreviewImage] = useState(null);
   const [imageDimensions, setImageDimensions] = useState({});
   const [searchTerm, setSearchTerm] = useState("");
+  const [previewBg, setPreviewBg] = useState("transparent");
   const [statusFilter, setStatusFilter] = useState("");
   const [sortOption, setSortOption] = useState("desc"); // 'desc' or 'asc'
   const [showStripeCheckout, setShowStripeCheckout] = useState(false);
@@ -100,11 +103,13 @@ export default function ArtHistory({ userOrders }) {
 
       // Set up Payment Request for Apple Pay/Google Pay/etc.
       const pr = stripe.paymentRequest({
-        country: 'US',
-        currency: 'usd',
+        country: "US",
+        currency: "usd",
         total: {
-          label: 'Order Total',
-          amount: selectedOrder?.total ? Math.round(selectedOrder.total * 100) : 1000,
+          label: "Order Total",
+          amount: selectedOrder?.total
+            ? Math.round(selectedOrder.total * 100)
+            : 1000,
         },
         requestPayerName: true,
         requestPayerEmail: true,
@@ -114,17 +119,17 @@ export default function ArtHistory({ userOrders }) {
       if (result) {
         setPaymentRequest(pr);
         setCanMakePayment(true);
-        const paymentRequestElement = elements.create('paymentRequestButton', {
+        const paymentRequestElement = elements.create("paymentRequestButton", {
           paymentRequest: pr,
           style: {
             paymentRequestButton: {
-              type: 'default',
-              theme: 'light',
-              height: '40px',
+              type: "default",
+              theme: "light",
+              height: "40px",
             },
           },
         });
-        paymentRequestElement.mount('#payment-request-button');
+        paymentRequestElement.mount("#payment-request-button");
       } else {
         setCanMakePayment(false);
       }
@@ -147,6 +152,23 @@ export default function ArtHistory({ userOrders }) {
       mountCard();
     }
   }, [showStripeCheckout, cardMounted, selectedOrder]);
+
+  // Helper function for payment success
+  const handlePaymentSuccess = async () => {
+    setShowStripeCheckout(false);
+
+    // Update local state so UI changes right away
+    setSelectedOrder((prev) => (prev ? { ...prev, status: "Paid" } : prev));
+
+    // Update in Firestore
+    try {
+      const orderRef = doc(db, "artOrders", selectedOrder.id);
+      await updateDoc(orderRef, { status: "Paid" });
+      console.log(`Order ${selectedOrder.id} marked as Paid in Firestore`);
+    } catch (err) {
+      console.error("Failed to update order status in Firestore:", err);
+    }
+  };
 
   return (
     <Box
@@ -226,7 +248,7 @@ export default function ArtHistory({ userOrders }) {
               }}
               order={order}
             />
-        ))}
+          ))}
         <Box sx={{ display: "flex", justifyContent: "center", mt: 2 }}>
           <Pagination
             count={Math.ceil(filteredOrders.length / ordersPerPage)}
@@ -435,7 +457,7 @@ export default function ArtHistory({ userOrders }) {
 
             {selectedOrder.status === "Completed" && (
               <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-                {selectedOrder.attachments?.map((img, i) => {
+                {selectedOrder.response?.map((img, i) => {
                   return (
                     <Paper
                       key={i}
@@ -447,7 +469,7 @@ export default function ArtHistory({ userOrders }) {
                         borderLeft: "5px solid #94C940",
                         cursor: "pointer",
                       }}
-                      onClick={() => setPreviewImage(img)}
+                      onClick={() => setPreviewImage(img.url)}
                     >
                       <Box
                         sx={{ display: "flex", alignItems: "center", gap: 2 }}
@@ -456,6 +478,15 @@ export default function ArtHistory({ userOrders }) {
                           src={img.url}
                           alt={img.name || `Image ${i + 1}`}
                           style={{
+                            backgroundImage: `
+      linear-gradient(45deg, #ccc 21%, transparent 25%),
+      linear-gradient(-45deg, #ccc 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #ccc 75%),
+      linear-gradient(-45deg, transparent 75%, #ccc 75%)
+    `,
+                            backgroundSize: "20px 20px",
+                            backgroundPosition:
+                              "0 0, 0 10px, 10px -10px, -10px 0px",
                             width: 100,
                             height: "auto",
                             objectFit: "cover",
@@ -463,7 +494,11 @@ export default function ArtHistory({ userOrders }) {
                             border: "1px solid #ccc",
                           }}
                         />
-                        <Box>
+                        <Box
+                          style={{
+                            flexGrow: 1,
+                          }}
+                        >
                           <Typography
                             variant="subtitle2"
                             color="text.secondary"
@@ -474,7 +509,6 @@ export default function ArtHistory({ userOrders }) {
                           </Typography>
                           <Typography
                             fontWeight={500}
-                            variant="b1"
                             textAlign="left"
                             color="#5A6872"
                           >
@@ -493,11 +527,34 @@ export default function ArtHistory({ userOrders }) {
                             fontWeight={500}
                             variant="body2"
                             color="#5A6872"
-                            textAlign={"left"}
+                            textAlign="left"
                           >
                             {img.instructions || 1}
                           </Typography>
                         </Box>
+                        <button
+                          type="button"
+                          style={{
+                            padding: "0.5rem 1rem",
+                          }}
+                          onClick={() => {
+                            fetch(img.url)
+                              .then((response) => response.blob())
+                              .then((blob) => {
+                                const url = window.URL.createObjectURL(blob);
+                                const link = document.createElement("a");
+                                link.href = url;
+                                link.download = `${img.name}`;
+                                link.style.display = "none";
+                                document.body.appendChild(link);
+                                link.click();
+                                document.body.removeChild(link);
+                                window.URL.revokeObjectURL(img.url);
+                              });
+                          }}
+                        >
+                          Download
+                        </button>
                       </Box>
                     </Paper>
                   );
@@ -507,12 +564,19 @@ export default function ArtHistory({ userOrders }) {
           </>
         )}
       </Box>
-      <Dialog
-        open={!!previewImage}
-        onClose={() => setPreviewImage(null)}
-        maxWidth="md"
-      >
-        <DialogContent sx={{ p: 0 }}>
+
+      {previewImage && (
+        <dialog
+          open={Boolean(previewImage)}
+          style={{
+            maxHeight: "90vh",
+            width: "auto",
+            display: "block",
+            margin: "0 auto",
+            borderRadius: "8px",
+            background: previewBg,
+          }}
+        >
           <img
             src={previewImage}
             alt="Preview"
@@ -522,128 +586,228 @@ export default function ArtHistory({ userOrders }) {
               display: "block",
               margin: "0 auto",
               borderRadius: "8px",
+              background: "none", // clears background image & color
+              backgroundColor: "transparent", // ensures transparency
             }}
           />
-        </DialogContent>
-      </Dialog>
-    {/* Stripe Checkout Drawer */}
-    {showStripeCheckout && (
-      <Box
-        sx={{
-          position: "fixed",
-          top: 0,
-          right: 0,
-          width: "400px",
-          height: "100vh",
-          backgroundColor: "#fff",
-          boxShadow: "-4px 0 10px rgba(0,0,0,0.1)",
-          transform: showStripeCheckout ? "translateX(0)" : "translateX(100%)",
-          transition: "transform 0.3s ease-in-out",
-          zIndex: 1300,
-          padding: 3,
-        }}
-      >
-        <Box sx={{ display: "flex", justifyContent: "space-between", mb: 2 }}>
-          <Typography variant="h6" fontWeight={600}>
-            Stripe Checkout
-          </Typography>
-          <IconButton onClick={() => setShowStripeCheckout(false)}>
-            <CloseIcon />
-          </IconButton>
-        </Box>
-        <Typography variant="body1" mb={2}>
-          Enter your card information to pay <strong>${selectedOrder?.total?.toFixed(2)}</strong>
-        </Typography>
-        {/* Payment Request Button (Apple Pay, Google Pay, etc) */}
-        {canMakePayment && (
-          <div id="payment-request-button" style={{ marginBottom: "1.5rem" }}></div>
-        )}
-        <Box sx={{ display: "flex", flexDirection: "column", gap: 2, mb: 2 }}>
-          <Box id="card-number" sx={{ border: "1px solid #ccc", borderRadius: 1, p: 1 }} />
-          <Box sx={{ display: "flex", gap: 1 }}>
-            <Box id="card-expiry" sx={{ flex: 1, border: "1px solid #ccc", borderRadius: 1, p: 1 }} />
-            <Box id="card-cvc" sx={{ flex: 1, border: "1px solid #ccc", borderRadius: 1, p: 1 }} />
+
+          <div
+            sx={{
+              display: "flex",
+              gap: 1,
+              justifyContent: "center",
+              mb: 1,
+              height: "2rem",
+            }}
+          >
+            <button
+              onClick={() => setPreviewBg("white")}
+              style={{
+                background: "white",
+                color: "black",
+                border: "hidden",
+                fontWeight: 1000,
+                fontFamily: "Anek Latin",
+              }}
+            >
+              White BG
+            </button>
+            <button
+              onClick={() => setPreviewBg("black")}
+              style={{
+                background: "black",
+                color: "white",
+                border: "hidden",
+                fontWeight: 1000,
+                fontFamily: "Anek Latin",
+              }}
+            >
+              Black BG
+            </button>
+            <button
+              onClick={() =>
+                setPreviewBg(
+                  `repeating-conic-gradient(#ccc 0% 25%, white 0% 50%) 50% / 20px 20px`
+                )
+              }
+              style={{
+                background: `repeating-conic-gradient(#ccc 0% 25%, white 0% 50%) 50% / 20px 20px`,
+                border: "hidden",
+                color: "black",
+                fontWeight: 1000,
+                fontFamily: "Anek Latin",
+              }}
+            >
+              Checkered BG
+            </button>
+          </div>
+
+          <button onClick={() => setPreviewImage(null)}>Close</button>
+        </dialog>
+      )}
+      {/* Stripe Checkout Drawer */}
+      {showStripeCheckout && (
+        <Box
+          sx={{
+            position: "fixed",
+            top: 0,
+            right: 0,
+            width: "400px",
+            height: "100vh",
+            backgroundColor: "#fff",
+            boxShadow: "-4px 0 10px rgba(0,0,0,0.1)",
+            transform: showStripeCheckout
+              ? "translateX(0)"
+              : "translateX(100%)",
+            transition: "transform 0.3s ease-in-out",
+            zIndex: 1300,
+            padding: 3,
+          }}
+        >
+          <Box sx={{ display: "flex", justifyContent: "space-between", mb: 2 }}>
+            <Typography variant="h6" fontWeight={600}>
+              Stripe Checkout
+            </Typography>
+            <IconButton onClick={() => setShowStripeCheckout(false)}>
+              <CloseIcon />
+            </IconButton>
           </Box>
-          <Box id="card-zip" sx={{ border: "1px solid #ccc", borderRadius: 1, p: 1 }} />
-        </Box>
-        {cardError && (
-          <Typography color="error" variant="body2" mb={1}>
-            {cardError}
+          <Typography variant="body1" mb={2}>
+            Enter your card information to pay{" "}
+            <strong>${selectedOrder?.total?.toFixed(2)}</strong>
           </Typography>
-        )}
-        <Button
-          fullWidth
-          variant="contained"
-                      style={{
-                        padding: 2,
-                        marginTop: 10,
-                        backgroundColor: "#94C940",
-                        minWidth: "5rem",
-                        color: "white",
-                        borderRadius: "8px",
-                        fontWeight: "1000",
-                        fontFamily: "Anek Latin",
-                        fontSize: "1.1rem",
-                        textTransform: "uppercase",
-                      }}
-          onClick={async () => {
-            setCardError(null);
-            const stripe = window.stripeInstance;
-            const elements = window.stripeElements;
-            if (!stripe || !elements) {
-              setCardError("Stripe has not loaded yet.");
-              return;
-            }
-            const cardElement = elements.getElement('cardNumber');
+          {/* Payment Request Button (Apple Pay, Google Pay, etc) */}
+          {canMakePayment && (
+            <div
+              id="payment-request-button"
+              style={{ marginBottom: "1.5rem" }}
+            ></div>
+          )}
+          <Box sx={{ display: "flex", flexDirection: "column", gap: 2, mb: 2 }}>
+            <Box
+              id="card-number"
+              sx={{ border: "1px solid #ccc", borderRadius: 1, p: 1 }}
+            />
+            <Box sx={{ display: "flex", gap: 1 }}>
+              <Box
+                id="card-expiry"
+                sx={{
+                  flex: 1,
+                  border: "1px solid #ccc",
+                  borderRadius: 1,
+                  p: 1,
+                }}
+              />
+              <Box
+                id="card-cvc"
+                sx={{
+                  flex: 1,
+                  border: "1px solid #ccc",
+                  borderRadius: 1,
+                  p: 1,
+                }}
+              />
+            </Box>
+            <Box
+              id="card-zip"
+              sx={{ border: "1px solid #ccc", borderRadius: 1, p: 1 }}
+            />
+          </Box>
+          {cardError && (
+            <Typography color="error" variant="body2" mb={1}>
+              {cardError}
+            </Typography>
+          )}
+          <Button
+            fullWidth
+            variant="contained"
+            style={{
+              padding: 2,
+              marginTop: 10,
+              backgroundColor: "#94C940",
+              minWidth: "5rem",
+              color: "white",
+              borderRadius: "8px",
+              fontWeight: "1000",
+              fontFamily: "Anek Latin",
+              fontSize: "1.1rem",
+              textTransform: "uppercase",
+            }}
+            onClick={async () => {
+              setCardError(null);
+              if (TEST_PAYMENT_SUCCESS) {
+                setTimeout(() => {
+                  handlePaymentSuccess();
+                }, 900);
+                return;
+              }
+              const stripe = window.stripeInstance;
+              const elements = window.stripeElements;
+              if (!stripe || !elements) {
+                setCardError("Stripe has not loaded yet.");
+                return;
+              }
+              const cardElement = elements.getElement("cardNumber");
 
-            const { paymentMethod, error } = await stripe.createPaymentMethod({
-              type: 'card',
-              card: cardElement,
-            });
+              const { paymentMethod, error } = await stripe.createPaymentMethod(
+                {
+                  type: "card",
+                  card: cardElement,
+                }
+              );
 
-            if (error) {
-              setCardError(error.message);
-              return;
-            }
-
-            try {
-                    const token = await auth.currentUser.getIdToken();
-              const response = await fetch("https://createpaymentintent-7tdimhpb4a-uc.a.run.app", {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                            Authorization: `Bearer ${token}`
-                },
-              body: JSON.stringify(selectedOrder?.total?.toFixed(2))
-              });
-
-              const data = await response.json();
-
-              if (data.error) {
-                setCardError(data.error);
+              if (error) {
+                setCardError(error.message);
                 return;
               }
 
-              const confirmResult = await stripe.confirmCardPayment(data.clientSecret, {
-                payment_method: paymentMethod.id,
-              });
+              try {
+                const token = await auth.currentUser.getIdToken();
+                const response = await fetch(
+                  "https://createpaymentintent-7tdimhpb4a-uc.a.run.app",
+                  {
+                    method: "POST",
+                    headers: {
+                      "Content-Type": "application/json",
+                      Authorization: `Bearer ${token}`,
+                    },
+                    body: JSON.stringify(selectedOrder?.total?.toFixed(2)),
+                  }
+                );
 
-              if (confirmResult.error) {
-                setCardError(confirmResult.error.message);
-              } else if (confirmResult.paymentIntent.status === "succeeded") {
-                console.log("Payment succeeded:", confirmResult.paymentIntent.id);
-                setShowStripeCheckout(false);
+                const data = await response.json();
+
+                if (data.error) {
+                  setCardError(data.error);
+                  return;
+                }
+
+                const confirmResult = await stripe.confirmCardPayment(
+                  data.clientSecret,
+                  {
+                    payment_method: paymentMethod.id,
+                  }
+                );
+
+                if (confirmResult.error) {
+                  setCardError(confirmResult.error.message);
+                } else if (confirmResult.paymentIntent.status === "succeeded") {
+                  console.log(
+                    "Payment succeeded:",
+                    confirmResult.paymentIntent.id
+                  );
+                  handlePaymentSuccess();
+                }
+              } catch (err) {
+                setCardError("Failed to create payment intent.");
+                console.error(err);
               }
-            } catch (err) {
-              setCardError("Failed to create payment intent.");
-              console.error(err);
-            }
-          }}
-        >
-          Submit Payment
-        </Button>
-      </Box>
-    )}
+            }}
+          >
+            Submit Payment
+          </Button>
+        </Box>
+      )}
     </Box>
   );
 }

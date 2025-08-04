@@ -5,6 +5,15 @@ exports.updateDoc = require('./updateDoc').updateDoc;
 exports.refreshToken = require('./refreshToken').refreshToken
 exports.grantAdminClaimIfEligible = require('./grantAdminClaimIfEligible').grantAdminClaimIfEligible;
 exports.refreshTokenScheduled = require('./refreshToken').refreshTokenScheduled
+exports.getOutstandingBalance = require("./utils/freshbooksHandler").getOutstandingBalance;
+
+const functions = require("firebase-functions");
+const { createAndSendInvoice } = require("./utils/invoiceCreation");
+
+const { onCall } = require("firebase-functions/v2/https");
+
+
+
 const { sendOrderConfirmationEmail } = require('./sendEmail');
 
 const { onRequest } = require("firebase-functions/v2/https");
@@ -19,6 +28,8 @@ const { execSync } = require("child_process");
 const FRESHBOOKS_CLIENT_SECRET = defineSecret("FRESHBOOKS_CLIENT_SECRET");
 const FRESHBOOKS_REFRESH_TOKEN = defineSecret("FRESHBOOKS_REFRESH_TOKEN");
 const FRESHBOOKS_ACCOUNT_ID = defineSecret("FRESHBOOKS_ACCOUNT_ID");
+
+const { getConsolidatedInvoicePdfUrl } = require('./utils/invoiceCreation');
 
 exports.createPaymentIntent = onRequest({ secrets: [STRIPE_SECRET_KEY] }, async (req, res) => {
   console.log("🔁 Incoming request:", req.method);
@@ -73,10 +84,7 @@ exports.createPaymentIntent = onRequest({ secrets: [STRIPE_SECRET_KEY] }, async 
   }
 });
 
-const functions = require("firebase-functions");
-const { createAndSendInvoice } = require("./utils/invoiceCreation");
 
-const { onCall } = require("firebase-functions/v2/https");
 
 exports.createConsolidatedInvoice = onCall(
   { secrets: [FRESHBOOKS_ACCOUNT_ID] },
@@ -106,10 +114,22 @@ exports.createConsolidatedInvoice = onCall(
 
     const freshbooksAccountId = FRESHBOOKS_ACCOUNT_ID.value();
 
-    return await createAndSendInvoice({
+    // Create and send the invoice, then fetch the PDF
+    const invoiceResult = await createAndSendInvoice({
       ...data.data,
       freshbooksToken,
       freshbooksAccountId
     });
+    // Extract the invoice ID from the result
+    const invoiceId = invoiceResult.id || invoiceResult.invoiceId;
+    // Generate and upload the PDF for the consolidated invoice
+    const pdfUrl = await getConsolidatedInvoicePdfUrl(
+      invoiceId,
+      context.auth?.uid,
+      freshbooksToken,
+      freshbooksAccountId
+    );
+    // Return both the invoice ID and thdo e PDF URL
+    return { invoiceId, pdfUrl };
   }
 );

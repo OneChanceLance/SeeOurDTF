@@ -53,29 +53,31 @@ export default function ArtServices() {
     // Allowed file types with labels for clarity
     const allowedTypes = [
       // PNG
-      "image/png",          // .png
+      "image/png", // .png
 
       // JPEG/JPG
-      "image/jpeg",         // .jpg, .jpeg
-      "image/jpg",          // .jpg (some browsers)
+      "image/jpeg", // .jpg, .jpeg
+      "image/jpg", // .jpg (some browsers)
 
       // SVG
-      "image/svg",          // .svg (non-standard, most browsers use image/svg+xml)
+      "image/svg", // .svg (non-standard, most browsers use image/svg+xml)
 
       // BMP
-      "image/bmp",          // .bmp
-      "image/x-ms-bmp",     // .bmp (alternative MIME type)
+      "image/bmp", // .bmp
+      "image/x-ms-bmp", // .bmp (alternative MIME type)
 
       // TIFF
-      "image/tiff",         // .tif, .tiff
-      "image/x-tiff",       // .tif, .tiff (alternative MIME type)
+      "image/tiff", // .tif, .tiff
+      "image/x-tiff", // .tif, .tiff (alternative MIME type)
     ];
-    const filtered = selected.filter(file => allowedTypes.includes(file.type));
+    const filtered = selected.filter((file) =>
+      allowedTypes.includes(file.type)
+    );
     setFiles(filtered);
     setInstructions(Array(filtered.length).fill(""));
-    setNames(filtered.map((file) => file.name));
+    setNames(filtered.map((file) => file.name.replace(/\.[^/.]+$/, "")));
     if (filtered.length < selected.length) {
-      setShowError(true)
+      setShowError(true);
     }
   };
 
@@ -142,9 +144,9 @@ export default function ArtServices() {
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
-      const ext = file.name.split(".").pop() || "png";
+      const ext = file.name.split(".").pop();
       const baseName = names[i].replace(/\.[^/.]+$/, "");
-      const cleanName = `${baseName}.${ext}`;
+      const cleanName = `${baseName}`;
       const fileRef = ref(storage, `artServices/${orderId}/${cleanName}`);
 
       console.log(`Uploading file ${file.name} as ${cleanName}`);
@@ -165,7 +167,6 @@ export default function ArtServices() {
 
     await updateDoc(doc(db, "artOrders", orderId), {
       attachments: orderData,
-      response: [""],
     });
 
     setSuccess(true);
@@ -182,162 +183,161 @@ export default function ArtServices() {
 
   return (
     <>
-          {showError && (
-            <ErrorFileType onClick={() => setShowError(false)} />
-          )}
+      {showError && <ErrorFileType onClick={() => setShowError(false)} />}
 
-    <div
-      className="art-services-page"
-      style={{
-        fontFamily: "Anek Latin",
-        color: "#5A6872",
-      }}
-    >
       <div
+        className="art-services-page"
         style={{
-          display: "flex",
-          flexDirection: "row", // Make it a row
-          height: "100vh",
+          fontFamily: "Anek Latin",
+          color: "#5A6872",
         }}
       >
-        {/* Left Column */}
         <div
           style={{
-marginLeft: "10%",
-            width: "300px",
-            padding: "2rem",
             display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            fontWeight: "bold",
-            fontSize: "1rem",
+            flexDirection: { sm: "column", m: "row" }, // Make it a row
+            height: "100vh",
           }}
         >
-          <h1>Need help with art?</h1>
-          <p
-            style={{
-              fontSize: "1rem",
-              padding: "0.75rem",
-              fontWeight: "lighter",
-              textAlign: "center",
-              marginTop: "-1rem",
-            }}
-          >
-            Upload your file(s) below and our team will assist in making your
-            work ready for print!
-          </p>
-
-          <UploadButton onClick={handleFileChange} />
-
-          <h2>Our Art Services Include:</h2>
-          <ul
-            style={{
-              fontWeight: "lighter",
-              textAlign: "left",
-              fontSize: "1.4rem",
-            }}
-          >
-            <li>Background Removal</li>
-            <li>Vector Creation</li>
-            <li>Image Upscaling</li>
-          </ul>
-          
-        </div>
-
-        {/* Middle Column */}
-        <div
-          style={{
-            flex: 1,
-            padding: "2rem",
-            overflowY: "auto",
-          }}
-        >
+          {/* Left Column */}
           <div
             style={{
+              marginLeft: "5%",
+              width: "300px",
+              padding: "2rem",
               display: "flex",
-              flexDirection: "row",
-              gap: "2rem",
-              flexWrap: "wrap",
+              flexDirection: "column",
+              alignItems: "center",
+              fontWeight: "bold",
+              fontSize: "1rem",
             }}
           >
-            {previews.map((src, index) => (
-              <ArtImageBox
-                key={index}
-                index={index}
-                src={src}
-                nameValue={names[index]}
-                onNameChange={handleNameChange}
-                instructionsValue={instructions[index]}
-                onInstructionsChange={handleInstructionChange}
-              />
-            ))}
+            <h1>Need help with art?</h1>
+            <p
+              style={{
+                fontSize: "1rem",
+                padding: "0.75rem",
+                fontWeight: "lighter",
+                textAlign: "center",
+                marginTop: "-1rem",
+              }}
+            >
+              Upload your file(s) below and our team will assist in making your
+              work ready for print!
+            </p>
+
+            <UploadButton onClick={handleFileChange} />
+
+            <h2>Our Art Services Include:</h2>
+            <ul
+              style={{
+                fontWeight: "lighter",
+                textAlign: "left",
+                fontSize: "1.4rem",
+              }}
+            >
+              <li>Background Removal</li>
+              <li>Vector Creation</li>
+              <li>Image Upscaling</li>
+            </ul>
           </div>
 
-          {files.length > 0 && (
-            <div style={{ marginTop: "2rem" }}>
-              <SendButton onClick={handleSubmit} disabled={!canSubmit} />
-            </div>
-          )}
-        </div>
-                {/* Right Column */}
-        <div
-          style={{
-                        marginRight: "10%",
-            width: "300px",
-            padding: "2rem",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            fontWeight: "bold",
-            fontSize: "1rem",
-          }}
-        >
-          <h2 style={{ marginTop: "2rem" }}>Quote Pricing:</h2>
-          <ul
+          {/* Middle Column */}
+          <div
             style={{
-              fontWeight: "lighter",
-              textAlign: "left",
-              fontSize: "1.2rem",
-              listStyleType: "disc",
-              paddingLeft: "1.2rem",
+              flex: 1,
+              padding: "2rem",
+              overflowY: "auto",
             }}
           >
-            <li>
-              <strong>Easy</strong> – $15
-              <br />
-              <span style={{ fontSize: "1rem", fontWeight: "normal" }}>
-                Simple tasks like background removal or minor touch-ups.
-              </span>
-            </li>
-            <li>
-              <strong>Average</strong> – $30
-              <br />
-              <span style={{ fontSize: "1rem", fontWeight: "normal" }}>
-                More detailed edits such as image upscaling, moderate vectorization, or color corrections.
-              </span>
-            </li>
-            <li>
-              <strong>Hard</strong> – $50
-              <br />
-              <span style={{ fontSize: "1rem", fontWeight: "normal" }}>
-                Complex vector tracing, redrawing, or combining multiple elements into one design.
-              </span>
-            </li>
-            <li>
-              <strong>Conceptual Art</strong> – Custom Quote
-              <br />
-              <span style={{ fontSize: "1rem", fontWeight: "normal" }}>
-                Original artwork or full design ideas created from scratch based on your vision.
-              </span>
-            </li>
-          </ul>
-        </div>
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "row",
+                gap: "2rem",
+                flexWrap: "wrap",
+                justifyContent: "center",
+              }}
+            >
+              {previews.map((src, index) => (
+                <ArtImageBox
+                  key={index}
+                  index={index}
+                  src={src}
+                  nameValue={names[index]}
+                  onNameChange={handleNameChange}
+                  instructionsValue={instructions[index]}
+                  onInstructionsChange={handleInstructionChange}
+                />
+              ))}
+            </div>
 
+            {files.length > 0 && (
+              <div style={{ marginTop: "2rem" }}>
+                <SendButton onClick={handleSubmit} disabled={!canSubmit} />
+              </div>
+            )}
+          </div>
+          {/* Right Column */}
+          <div
+            style={{
+              marginRight: "5%",
+              width: "300px",
+              padding: "2rem",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+
+              fontWeight: "bold",
+              fontSize: "1rem",
+            }}
+          >
+            <h2 style={{ marginTop: "2rem" }}>Quote Pricing:</h2>
+            <ul
+              style={{
+                fontWeight: "lighter",
+                textAlign: "left",
+                fontSize: "1.2rem",
+                listStyleType: "disc",
+                paddingLeft: "1.2rem",
+              }}
+            >
+              <li>
+                <strong>Easy</strong> – $15
+                <br />
+                <span style={{ fontSize: "1rem", fontWeight: "normal" }}>
+                  Simple tasks like background removal or minor touch-ups.
+                </span>
+              </li>
+              <li>
+                <strong>Average</strong> – $30
+                <br />
+                <span style={{ fontSize: "1rem", fontWeight: "normal" }}>
+                  More detailed edits such as image upscaling, moderate
+                  vectorization, or color corrections.
+                </span>
+              </li>
+              <li>
+                <strong>Hard</strong> – $50
+                <br />
+                <span style={{ fontSize: "1rem", fontWeight: "normal" }}>
+                  Complex vector tracing, redrawing, or combining multiple
+                  elements into one design.
+                </span>
+              </li>
+              <li>
+                <strong>Conceptual Art</strong> – Custom Quote
+                <br />
+                <span style={{ fontSize: "1rem", fontWeight: "normal" }}>
+                  Original artwork or full design ideas created from scratch
+                  based on your vision.
+                </span>
+              </li>
+            </ul>
+          </div>
+        </div>
+        {success && <OrderSent onClick={() => navigate("/")} />}
       </div>
-      {success && (
-        <OrderSent onClick={() => navigate('/')}/>
-      )}
-    </div>
-  </>
+    </>
   );
 }

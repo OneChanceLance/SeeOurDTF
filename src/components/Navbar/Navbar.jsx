@@ -90,8 +90,7 @@ function Navbar() {
                 justifyContent: "space-between",
                 width: "100%",
                 margin: "0 auto",
-                              marginTop: "0.5rem",
-
+                marginTop: "0.5rem",
               }}
             >
               <Button
@@ -247,7 +246,12 @@ function Navbar() {
             }}
           >
             <Box
-              sx={{ display: "flex", alignItems: "center", marginTop: 1, marginBottom: 1 }}
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                marginTop: 1,
+                marginBottom: 1,
+              }}
             >
               <a href="/">
                 <img src={logo} alt="Logo" height="120" />
@@ -268,7 +272,7 @@ function Navbar() {
                 flexDirection: "row",
                 justifyContent: "space-between",
                 width: "80%",
-                     maxWidth: "80rem",
+                maxWidth: "80rem",
                 marginLeft: "20rem",
                 marginRight: "20rem",
               }}

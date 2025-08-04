@@ -33,8 +33,11 @@
   position: relative;
   overflow: hidden;
   display: flex;
+  max-width: 843px;
   flex-direction: row;
+  margin: 0 auto;
   margin-bottom: 1rem;
+
   background: linear-gradient(
     145deg,
     rgba(255, 255, 255, 0.1),
@@ -134,6 +137,16 @@
   margin-bottom: 5px;
 }
 
+.balance {
+  font-size: small;
+  font-weight: 500;
+  width: 100%;
+}
+.count {
+  font-size: small;
+  font-weight: 500;
+  width: 100%;
+}
 #cardFooter {
   margin-top: 1rem;
   width: 100%;
@@ -244,6 +257,45 @@ select {
   transform: scale(1.02);
 }
 
+// Red shine/gradient for high balance
+// Red glassy diagonal shine for high balance
+
+.card.high-balance {
+  position: relative;
+  overflow: hidden;
+  // Everything else you already have...
+}
+
+.card.high-balance::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: -120px;
+  width: 210px;
+  height: 100%;
+  background: linear-gradient(
+    120deg,
+    rgba(255, 80, 80, 0.22) 15%,
+    rgba(255, 150, 150, 0.15) 50%,
+    rgba(255, 255, 255, 0.1) 100%
+  );
+  box-shadow: 0 0 38px 10px rgba(255, 40, 40, 0.09);
+  filter: blur(4px) saturate(175%);
+  opacity: 0.85;
+  pointer-events: none;
+  border-radius: 70% 0 0 80px;
+  z-index: 2;
+  transition:
+    right 0.5s cubic-bezier(0.6, 0, 0.2, 1),
+    filter 0.4s,
+    opacity 0.3s;
+}
+
+.card.high-balance:hover::after {
+  right: -30px;
+  filter: blur(7px) saturate(190%);
+  opacity: 1;
+}
 .card span:nth-child(odd) {
   text-align: left;
 }
