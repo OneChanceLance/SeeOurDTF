@@ -32,7 +32,7 @@ const sendOrderConfirmationEmail = async ({ to, subject, html }) => {
         html
       }
     });
-const emailRef = await db.collection('mail').add(emailPayload);
+    const emailRef = await db.collection('mail').add(emailPayload);
     // Success confirmation log (existing)
     console.log('✅ Email request queued in Firestore:', emailRef.id);
   } catch (error) {

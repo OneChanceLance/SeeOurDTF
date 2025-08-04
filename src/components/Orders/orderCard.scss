@@ -1,0 +1,196 @@
+@keyframes marker-shine {
+  0% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.6);
+  }
+  100% {
+    filter: brightness(1);
+  }
+}
+@keyframes card-shine {
+  0% {
+    left: -150%;
+  }
+  30% {
+    left: 150%;
+  }
+  100% {
+    left: 150%;
+  }
+}
+.order-card-container {
+  width: 100%;
+  transition: transform 0.5s ease-in-out;
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.1),
+    rgba(200, 220, 240, 0.05)
+  );
+  border-radius: 20px;
+  backdrop-filter: blur(25px) saturate(180%);
+  -webkit-backdrop-filter: blur(25px) saturate(180%);
+  cursor: pointer;
+}
+.order-card-container:hover {
+  transform: translateX(2px);
+}
+.order-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.1),
+    rgba(200, 220, 240, 0.05)
+  );
+  border-radius: 20px;
+  backdrop-filter: blur(25px) saturate(180%);
+  -webkit-backdrop-filter: blur(25px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+  transition:
+    transform 0.3s ease,
+    box-shadow 0.3s ease,
+    border-color 0.3s ease;
+  overflow: hidden;
+  position: relative;
+}
+.order-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    120deg,
+    rgba(255, 255, 255, 0.15) 0%,
+    rgba(255, 255, 255, 0.05) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  pointer-events: none;
+  z-index: 0;
+}
+.order-card::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -150%;
+  width: 150%;
+  height: 100%;
+  background: linear-gradient(
+    120deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.35) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: skewX(-20deg);
+  animation: card-shine 3s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 1;
+}
+.order-card:hover {
+  transform: scale(1.04);
+  box-shadow: 0 6px 25px var(--status-color, rgba(0, 0, 0, 0.25));
+  border-color: var(--status-color, rgba(0, 0, 0, 0.25));
+}
+.order-card:active {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
+}
+.status-marker {
+  width: 8px;
+  height: 100%;
+  background: var(--marker-gradient, linear-gradient(90deg, #ccc, #999));
+  background-size: 200% 200%;
+  animation: marker-shine 2s linear infinite;
+  flex-shrink: 0;
+  border-top-left-radius: 12px;
+  border-bottom-left-radius: 12px;
+  box-shadow:
+    0 0 8px var(--status-color, rgba(0, 0, 0, 0.25)),
+    inset 0 0 4px rgba(255, 255, 255, 0.5);
+}
+.status-badge {
+  position: absolute;
+  top: 12px;
+  right: 20px;
+  padding: 4px 10px;
+  border-radius: 20px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #fff;
+  background: var(--marker-gradient, linear-gradient(90deg, #ccc, #999));
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  pointer-events: none;
+  user-select: none;
+}
+.content-wrapper {
+  flex: 1;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  position: relative;
+  z-index: 2;
+}
+.submission-date {
+  color: #888;
+  font-size: 0.85rem;
+  margin: 0 0 4px 0;
+  text-align: left;
+  font-family: Arial, sans-serif;
+}
+.customer-name {
+  font-weight: 600;
+  font-size: 1.2rem;
+  color: rgb(84, 90, 93);
+  font-family: "Anek Latin", sans-serif;
+  margin: 0;
+  text-align: left;
+}
+.info-row {
+  display: flex;
+  gap: 24px;
+  margin-top: 8px;
+}
+.info-block {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #546e7a;
+  font-size: 0.9rem;
+  font-family: Arial, sans-serif;
+}
+.info-block img {
+  display: block;
+}
+.arrow-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  transition:
+    transform 0.2s ease,
+    background-color 0.2s;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+  border-radius: 50%;
+  margin-right: 12px;
+  position: relative;
+  z-index: 2;
+}
+.arrow-button:hover {
+  transform: scale(1.2);
+  background-color: rgba(148, 201, 64, 0.1);
+}
+.arrow-button:active {
+  transform: scale(0.9);
+}
+.arrow-icon {
+  color: #94c940;
+  font-size: 20px;
+}

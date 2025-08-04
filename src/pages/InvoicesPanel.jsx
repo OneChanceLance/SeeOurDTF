@@ -22,9 +22,9 @@ const InvoicesPanel = ({ users, stackedOrders, orders }) => {
   const [sortOption, setSortOption] = useState("");
   const [sortDirection, setSortDirection] = useState("asc");
   const [isCreatingInvoice, setIsCreatingInvoice] = useState(false);
-  const usersPerPage = 10;
 
-  console.log("📦 Orders prop received in InvoicesPanel:", orders);
+  const [balances, setBalances] = useState({});
+  const usersPerPage = 10;
 
   // Build enriched stackedOrders using orders prop
   const enrichedStackedOrders = React.useMemo(() => {
@@ -52,6 +52,38 @@ const InvoicesPanel = ({ users, stackedOrders, orders }) => {
       };
     });
   }, [stackedOrders, orders]);
+
+  async function fetchBalance(clientId) {
+    try {
+      const res = await fetch(
+        `https://getoutstandingbalance-7tdimhpb4a-uc.a.run.app?clientId=${clientId}`
+      );
+      const data = await res.json();
+      return data.balance;
+    } catch (error) {
+      console.error("❌ Error getting client balance:", error);
+      return 0;
+    }
+  }
+  useEffect(() => {
+    async function loadBalances() {
+      const newBalances = {};
+      for (const user of users) {
+        if (user.freshbooksClientId?.id) {
+          try {
+            const balance = await fetchBalance(user.freshbooksClientId.id);
+            newBalances[user.id] = balance;
+          } catch (err) {
+            console.error(`Error fetching balance for ${user.id}`, err);
+            newBalances[user.id] = 0;
+          }
+        }
+      }
+      setBalances(newBalances);
+    }
+
+    loadBalances();
+  }, [users]);
 
   const handleCreateInvoice = async () => {
     const selectedStack = enrichedStackedOrders.find(
@@ -101,24 +133,40 @@ const InvoicesPanel = ({ users, stackedOrders, orders }) => {
 
       const result = await createInvoiceFn(payload);
 
-      console.log("✅ Invoice created:", result.data);
-      alert(`Invoice created! ID: ${result.data.invoiceId}`);
+      // Destructure invoiceId and pdfUrl from result.data
+      const { invoiceId, pdfUrl } = result.data;
+      console.log("✅ Invoice created:", { invoiceId, pdfUrl });
+      if (pdfUrl) {
+        alert(`Invoice created! You can download it here:\n${pdfUrl}`);
+        window.open(pdfUrl, "_blank");
+      } else {
+        alert(`Invoice created! ID: ${invoiceId}`);
+      }
+
+      // Optional: send email link to customer
+      /*
+      if (pdfUrl && matchingUser?.email) {
+        const sendEmailFn = httpsCallable(
+          getFunctions(),
+          "sendConsolidatedInvoiceEmail"
+        );
+        await sendEmailFn({
+          to: matchingUser.email,
+          pdfUrl,
+          invoiceId,
+        });
+        console.log(
+          "📧 Consolidated invoice email sent to",
+          matchingUser.email
+        );
+      }
+      */
       try {
-        // Firestore reference to this stackedOrders doc
         const stackedOrderRef = doc(db, "stackedOrders", selectedStack.id);
-
-        // Remove each selected order ID from the orders array
-        for (const id of checkedOrders) {
-          await updateDoc(stackedOrderRef, {
-            orders: arrayRemove(id),
-          });
-        }
-
-        // Update lastCleared to now
         await updateDoc(stackedOrderRef, {
+          orders: arrayRemove(...checkedOrders),
           lastCleared: serverTimestamp(),
         });
-
         console.log("✅ Removed selected orders & updated lastCleared.");
       } catch (updateError) {
         console.error("❌ Failed to update stackedOrders:", updateError);
@@ -490,7 +538,7 @@ const InvoicesPanel = ({ users, stackedOrders, orders }) => {
               {currentUsers.map((user) => (
                 <div
                   key={user.id}
-                  className="glass-panel user card"
+                  className={`glass-panel user card ${balances[user.id] > 1000 ? " high-balance" : ""}`}
                   onClick={() => setSelectedOrder(user.id)}
                 >
                   <span id="date">
@@ -503,17 +551,26 @@ const InvoicesPanel = ({ users, stackedOrders, orders }) => {
                       );
                     })()}
                   </span>
-                  <span className="name">
-                    {user.freshbooksClientId?.organization ||
-                      `${user.firstName} ${user.lastName}`}
+                  <span
+                    className="balance"
+                    style={{
+                      color: balances[user.id] > 1000 ? "#d03131ff" : "black",
+                    }}
+                  >
+                    {user.freshbooksClientId?.id
+                      ? `$${balances[user.id] ?? "Loading..."}`
+                      : "No FreshBooks account"}
                   </span>
                   <span className="name">
                     {user.freshbooksClientId?.organization ||
                       `${user.firstName} ${user.lastName}`}
                   </span>
-                  <span className="name">
-                    {user.freshbooksClientId?.organization ||
-                      `${user.firstName} ${user.lastName}`}
+                  <span className="count">
+                    Pending:{" "}
+                    {(() => {
+                      const match = stackedOrders.find((o) => o.id === user.id);
+                      return match?.orders.length || "0";
+                    })()}
                   </span>
                 </div>
               ))}

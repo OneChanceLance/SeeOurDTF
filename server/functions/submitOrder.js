@@ -155,62 +155,6 @@ exports.submitOrder = onRequest(
 
         await db.collection("orders").doc(orderId).update({ images });
 
-        // 📦 If this is a Net 30 order, stack it and create a temporary FreshBooks invoice
-        if (isNet30) {
-          try {
-            const stackedOrderRef = db.collection("stackedOrders").doc(userId);
-            const stackedOrderSnap = await stackedOrderRef.get();
-
-            if (stackedOrderSnap.exists) {
-              await stackedOrderRef.update({
-                orders: admin.firestore.FieldValue.arrayUnion(orderId),
-                lastUpdated: admin.firestore.FieldValue.serverTimestamp()
-              });
-            } else {
-              await stackedOrderRef.set({
-                orders: [orderId],
-                lastUpdated: admin.firestore.FieldValue.serverTimestamp()
-              });
-            }
-
-            console.log(`✅ Net 30 order ${orderId} added to stackedOrders for ${userId}`);
-
-            // 🧾 Create temporary FreshBooks invoice and attach PDF to Firestore order
-            console.log("🧾 Creating temporary FreshBooks invoice for Net 30 order...");
-            const invoiceId = await createTemporaryInvoice({
-              pictures,
-              customerId,
-              userId,
-              freshbooksToken,
-              freshbooksAccountId: FRESHBOOKS_ACCOUNT_ID.value(),
-              rate,
-              paymentType: paymentTerms
-            });
-
-            console.log(`📄 Temporary invoice created with ID: ${invoiceId}`);
-
-            // 📥 Get PDF URL
-            const pdfUrl = await getFreshBooksInvoicePdfUrl(
-              invoiceId,
-              userId,
-              freshbooksToken,
-              FRESHBOOKS_ACCOUNT_ID.value()
-            );
-
-            console.log("📎 Attaching temporary invoice PDF to order...");
-            await db.collection("orders").doc(orderId).update({ tempInvoicePdf: pdfUrl });
-
-            // 🗑️ Delete the FreshBooks invoice
-            await deleteFreshBooksInvoice(invoiceId, freshbooksToken, FRESHBOOKS_ACCOUNT_ID.value());
-            console.log(`🗑️ Temporary FreshBooks invoice ${invoiceId} deleted`);
-
-          } catch (err) {
-            console.error("❌ Failed Net 30 stacking or temp invoice process:", err);
-          }
-        }
-
-        // console.log("🖼️ Uploaded images result:", uploadedImages);
-
         console.log("🔍 Fetching user with ID:", userId);
 
 
@@ -246,7 +190,76 @@ exports.submitOrder = onRequest(
           return;
         }
 
-        if (!TestMode) {
+        // 📦 If this is a Net 30 order, stack it and create a temporary FreshBooks invoice
+        if (isNet30) {
+          try {
+            const stackedOrderRef = db.collection("stackedOrders").doc(userId);
+            const stackedOrderSnap = await stackedOrderRef.get();
+
+            if (stackedOrderSnap.exists) {
+              await stackedOrderRef.update({
+                orders: admin.firestore.FieldValue.arrayUnion(orderId),
+                lastUpdated: admin.firestore.FieldValue.serverTimestamp()
+              });
+            } else {
+              await stackedOrderRef.set({
+                orders: [orderId],
+                lastUpdated: admin.firestore.FieldValue.serverTimestamp()
+              });
+            }
+
+            console.log(`✅ Net 30 order ${orderId} added to stackedOrders for ${userId}`);
+            const userDoc = await db.collection("users").doc(userId).get();
+            if (!userDoc.exists) {
+              throw new Error(`User document not found for ID: ${userId}`);
+            }
+
+            const userData = userDoc.data();
+            const customerId =
+              userData?.freshbooksClientId?.id || userData?.freshbooksClientId;
+
+            if (!customerId || isNaN(Number(customerId))) {
+              throw new Error(`Invalid FreshBooks customer ID for user ${userId}: ${customerId}`);
+            }
+
+            // 🧾 Create temporary FreshBooks invoice and attach PDF to Firestore order
+            console.log("🧾 Creating temporary FreshBooks invoice for Net 30 order...");
+            const invoiceId = await createTemporaryInvoice({
+              pictures,
+              customerId,
+              userId,
+              freshbooksToken,
+              freshbooksAccountId: FRESHBOOKS_ACCOUNT_ID.value(),
+              rate,
+              paymentType: paymentTerms
+            });
+
+            console.log(`📄 Temporary invoice created with ID: ${invoiceId}`);
+
+            // 📥 Get PDF URL
+            const pdfUrl = await getFreshBooksInvoicePdfUrl(
+              invoiceId,
+              userId,
+              freshbooksToken,
+              FRESHBOOKS_ACCOUNT_ID.value()
+            );
+
+            console.log("📎 Attaching temporary invoice PDF to order...");
+            await db.collection("orders").doc(orderId).update({ invoice: { pdfUrl } });
+
+            // 🗑️ Delete the FreshBooks invoice
+            await deleteFreshBooksInvoice(invoiceId, freshbooksToken, FRESHBOOKS_ACCOUNT_ID.value());
+            console.log(`🗑️ Temporary FreshBooks invoice ${invoiceId} deleted`);
+
+          } catch (err) {
+            console.error("❌ Failed Net 30 stacking or temp invoice process:", err);
+          }
+        }
+
+        // console.log("🖼️ Uploaded images result:", uploadedImages);
+
+
+        if (!TestMode && !isNet30) {
           try {
             console.log("📨 Attempting to create FreshBooks invoice");
 
@@ -274,7 +287,7 @@ exports.submitOrder = onRequest(
           }
         }
 
-        if (!TestMode) {
+        if (!TestMode && !isNet30) {
           try {
             // Use createAndSendInvoice to generate and send the invoice and get the PDF URL
             // Use values from defineSecret()

@@ -1,19 +1,7 @@
 import React, { useState, useEffect } from "react";
-import {
-  Box,
-  Typography,
-  IconButton,
-  Divider,
-  Button,
-  Dialog,
-  DialogContent,
-  Select,
-  MenuItem,
-  Card,
-  Stack,
-} from "@mui/material";
-import CloseIcon from "@mui/icons-material/Close";
 import { collection, addDoc, doc, updateDoc, getDoc } from "firebase/firestore";
+import { getStorage, ref, uploadBytes, getDownloadURL } from "firebase/storage";
+import "./OrderDetails.scss";
 
 export default function OrderDetails({
   selectedOrder,
@@ -24,166 +12,157 @@ export default function OrderDetails({
   setSelectedOrder, // <-- make sure setSelectedOrder is passed as a prop
 }) {
   const [localTotal, setLocalTotal] = useState(selectedOrder.total);
+  const [completedImages, setCompletedImages] = useState(
+    selectedOrder.completedAttachments || []
+  );
+  const [pendingCompletedImages, setPendingCompletedImages] = useState([]);
 
   useEffect(() => {
     setLocalTotal(selectedOrder.total);
-  }, [selectedOrder.total]);
+    setCompletedImages(selectedOrder.response || []);
+  }, [selectedOrder]);
 
   if (!selectedOrder) return null;
 
   return (
-    <Box
-      variant="outlined"
-      sx={{
-        position: "fixed",
-        top: 0,
-        left: 0,
-        width: "100vw",
-        height: "100vh",
-        backgroundColor: "rgba(0, 0, 0, 0.75)",
-        zIndex: 5,
-        display: "flex",
-        justifyContent: "center",
-        alignItems: "center",
-      }}
-    >
-      <Card
-        sx={{
-          backgroundColor: "rgb(202, 202, 202)",
-          borderRadius: "5px",
-          boxShadow: "0px 6px 30px rgba(0,0,0,0.4)",
-          maxWidth: "600px",
-          width: "90%",
-          textAlign: "left",
-          fontFamily: "Anek Latin",
-          color: "#333",
-          position: "relative",
-          maxHeight: "80vh",
-          overflowY: "auto",
+    <>
+      <div
+        className="overlay-backdrop"
+        onClick={() => {
+          setSelectedOrder("");
         }}
-      >
-        <Box padding={1}>
-          <Stack
-            direction="row"
-            sx={{ justifyContent: "space-between", alignItems: "center" }}
-          >
-            <Typography
-              variant="h5"
-              fontWeight={600}
-              color="text.secondary"
-              paddingLeft={1}
-            >
-              Order Summary
-            </Typography>
-            <IconButton onClick={handleCloseDetails}>
-              <CloseIcon />
-            </IconButton>
-          </Stack>
-        </Box>
+      />
+      <div className="order">
+        <span className="name">Order ID: {selectedOrder.id}</span>
 
-        <Divider />
-
-        <Box paddingY={1} paddingX={2}>
-          <Stack
-            direction="row"
-            sx={{ justifyContent: "space-between", alignItems: "center" }}
-          >
-            <Box>
-              <Typography variant="subtitle2" color="text.secondary">
-                Order ID:
-              </Typography>
-              <Typography fontSize="1rem" color="text.secondary">
-                {selectedOrder.id}
-              </Typography>
-            </Box>
-            <Box>
-              <Typography variant="subtitle2" color="text.secondary">
-                Customer:
-              </Typography>
-              <Typography fontSize="1rem" color="text.secondary">
-                {customerData.freshbooksClientId?.organization
-                  ? customerData.freshbooksClientId.organization
-                  : `${customerData.firstName} ${customerData.lastName}`}
-              </Typography>
-            </Box>
-            <Box>
-              <Typography variant="subtitle2" color="text.secondary">
-                Created:
-              </Typography>
-              <Typography fontSize="1rem" color="text.secondary">
-                {selectedOrder.createdAt?.toDate?.().toLocaleString([], {
-                  dateStyle: "medium",
-                  timeStyle: "short",
-                }) || "Unknown date"}
-              </Typography>
-            </Box>
-          </Stack>
-        </Box>
-
-        <Divider />
-
-        <Box paddingY={1} paddingX={2}>
-          <Stack
-            direction="row"
-            sx={{ justifyContent: "space-between", alignItems: "center" }}
-          >
-            <Box display={"flex"} flexDirection={"column"} gap={1}>
-              <Typography variant="subtitle1" color="text.secondary">
-                Total:{" "}
-                <span style={{ fontWeight: 600 }}>
-                  {localTotal ? `$${localTotal.toFixed(2)}` : "No"}
-                </span>
-              </Typography>
-              <Typography variant="subtitle1" color="text.secondary">
-                Paid:{" "}
-                <span style={{ fontWeight: 600 }}>
-                  {selectedOrder.paid ? "Yes" : "No"}
-                </span>
-              </Typography>
-            </Box>
-
-            <Box display={"flex"} flexDirection={"column"} gap={1}>
-              <Button
-                variant="contained"
+        <hr
+          style={{
+            border: "none",
+            borderTop: "1px solid #b8b8b8ff",
+            margin: "0 0 0 0",
+          }}
+        />
+        <div style={{ display: "flex", flexDirection: "row" }}>
+          <div>
+            <div style={{ padding: "8px 16px" }}>
+              <div
                 style={{
-                  backgroundColor: "rgba(156, 156, 156, 0)",
-                  color: "#5A6872",
-                  fontWeight: 600,
-                  boxShadow: "none"
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
                 }}
-                onClick={async () => {
-                  const input = window.prompt(
-                    "Enter the total price for this order:"
-                  );
-                  if (!input) {
-                    console.log("⛔ Price entry cancelled.");
-                    return;
-                  }
-
-                  const parsed = parseFloat(input);
-                  if (isNaN(parsed) || parsed <= 0) {
-                    alert("Please enter a valid positive number.");
-                    return;
-                  }
-
-                  try {
-                    const orderRef = doc(db, "artOrders", selectedOrder.id);
-                    await updateDoc(orderRef, { total: parsed, status: "Due" });
-                    const updatedSnap = await getDoc(orderRef);
-                    if (updatedSnap.exists()) {
-                      const updatedData = updatedSnap.data();
-                      if (typeof setSelectedOrder === "function") {
-                        setSelectedOrder(prev => ({ ...prev, ...updatedData }));
-                        setLocalTotal(updatedData.total);
+              >
+                <div style={{ paddingBottom: 8 }}>
+                  <span style={{ color: "#666", fontSize: "0.95rem" }}>
+                    Customer:
+                  </span>
+                  <div style={{ fontSize: "1rem", color: "#666" }}>
+                    {customerData.freshbooksClientId?.organization
+                      ? customerData.freshbooksClientId.organization
+                      : `${customerData.firstName} ${customerData.lastName}`}
+                  </div>
+                </div>
+                <div>
+                  <span style={{ color: "#666", fontSize: "0.95rem" }}>
+                    Created:
+                  </span>
+                  <div style={{ fontSize: "1rem", color: "#666" }}>
+                    {selectedOrder.createdAt?.toDate?.().toLocaleString([], {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    }) || "Unknown date"}
+                  </div>
+                </div>
+              </div>
+            </div>
+            <hr
+              style={{
+                border: "none",
+                borderTop: "1px solid #b8b8b8ff",
+                margin: 0,
+              }}
+            />
+            <div style={{ padding: "8px 16px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                }}
+              >
+                <div
+                  style={{ display: "flex", flexDirection: "column", gap: 8 }}
+                >
+                  <div style={{ color: "#666", fontSize: "1rem" }}>
+                    Total:{" "}
+                    <span style={{ fontWeight: 600 }}>
+                      {localTotal ? `$${localTotal.toFixed(2)}` : "No"}
+                    </span>
+                  </div>
+                  <div style={{ color: "#666", fontSize: "1rem" }}>
+                    Paid:{" "}
+                    <span style={{ fontWeight: 600 }}>
+                      {selectedOrder.status === "Paid" ? "Yes" : "No"}
+                    </span>
+                  </div>
+                </div>
+                <div
+                  style={{ display: "flex", flexDirection: "column", gap: 8 }}
+                >
+                  <button
+                    style={{
+                      backgroundColor: "rgba(156, 156, 156, 0)",
+                      color: "#5A6872",
+                      fontWeight: 600,
+                      boxShadow: "none",
+                      border: "1px solid #5A6872",
+                      borderRadius: "4px",
+                      padding: "6px 16px",
+                      cursor: "pointer",
+                      marginBottom: 4,
+                    }}
+                    onClick={async () => {
+                      const input = window.prompt(
+                        "Enter the total price for this order:"
+                      );
+                      if (!input) {
+                        console.log("⛔ Price entry cancelled.");
+                        return;
                       }
-                    }
-                    handleStatusChange(selectedOrder.id, "Due");
 
-                    await addDoc(collection(db, "mail"), {
-                      to: customerData.email,
-                      message: {
-                        subject: "Your Order Quote Is Ready – See Our Designs",
-                        html: `
+                      const parsed = parseFloat(input);
+                      if (isNaN(parsed) || parsed <= 0) {
+                        alert("Please enter a valid positive number.");
+                        return;
+                      }
+
+                      try {
+                        const orderRef = doc(db, "artOrders", selectedOrder.id);
+                        await updateDoc(orderRef, {
+                          total: parsed,
+                          status: "Due",
+                        });
+                        const updatedSnap = await getDoc(orderRef);
+                        if (updatedSnap.exists()) {
+                          const updatedData = updatedSnap.data();
+                          if (typeof setSelectedOrder === "function") {
+                            setSelectedOrder((prev) => ({
+                              ...prev,
+                              ...updatedData,
+                            }));
+                            setLocalTotal(updatedData.total);
+                          }
+                        }
+                        handleStatusChange(selectedOrder.id, "Due");
+
+                        await addDoc(collection(db, "mail"), {
+                          to: customerData.email,
+                          message: {
+                            subject:
+                              "Your Order Quote Is Ready – See Our Designs",
+                            html: `
           <div style="font-family: 'Anek Latin', sans-serif; background-color: #f5f7fa; padding: 40px;">
             <div style="max-width: 600px; margin: auto; background-color: white; border-radius: 10px; overflow: hidden; box-shadow: 0 5px 15px rgba(0,0,0,0.1);">
               <div style="background-color: #1e1e2f; padding: 20px; text-align: center;">
@@ -200,123 +179,306 @@ export default function OrderDetails({
             </div>
           </div>
         `,
-                      },
-                    });
-
-                    console.log("📨 Quote email added to Firestore mail queue");
-                  } catch (error) {
-                    console.error(
-                      "Error setting price and sending email:",
-                      error
-                    );
-                  }
-                }}
-              >
-                Set Price
-              </Button>
-              <Select
-                value={selectedOrder.status}
-                onChange={handleStatusChange}
-                variant="outlined"
-                size="small"
-                MenuProps={{ disablePortal: true }}
-                sx={{
-
-
-                  color: "#5A6872",
-                  borderRadius: "5px",
-                  fontWeight: 600,
-                  fontSize: "0.85rem",
-                  width: "fit-content",
-                  px: 1,
-                  py: 0.5,
-
-                  "& .MuiSelect-select": {
-                    paddingRight: "24px",
-                    paddingY: "6px",
-                  },
-                  "& .MuiOutlinedInput-notchedOutline": {
-                    border: "none"
-                  },
-                  "&:hover .MuiOutlinedInput-notchedOutline": {
-                    border: "none"
-                  },
-                  "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
-                    border: "none"
-                  }
-                }}
-              >
-                <MenuItem value="Pending" >PENDING</MenuItem>
-                <MenuItem value="Due">DUE</MenuItem>
-                <MenuItem value="Paid">PAID</MenuItem>
-                <MenuItem value="In Progress">IN PROGRESS</MenuItem>
-                <MenuItem value="Completed">COMPLETED</MenuItem>
-                <MenuItem value="Cancelled">CANCELLED</MenuItem>
-              </Select>
-            </Box>
-          </Stack>
-        </Box>
-        <Divider/>
-
-        {selectedOrder.attachments?.length > 0 && (
-          <Box paddingY={2}>
-            <Typography variant="subtitle1" color="text.secondary" fontWeight={600} gutterBottom marginX={2}>
-              Uploaded Images
-            </Typography>
-            <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
-              {selectedOrder.attachments.map((img, index) => (
-                <>
-                <Box
-
-                  key={index}
-                  sx={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 2,
-marginX:2,
-                    borderRadius: 2,
-
-                  }}
-                >
-                  <img
-                    src={img.url}
-                    alt={`Uploaded ${index + 1}`}
-                    style={{ maxHeight: "80px", borderRadius: "4px" }}
-                  />
-                  <Box sx={{ flex: 1 }}>
-                    <Typography variant="body2" color="text.secondary">
-                      {img.instructions || "No instructions"}
-                    </Typography>
-                  </Box>
-                  <Button
-                    variant="outlined"
-                    onClick={() => {
-                      fetch(img.url)
-                        .then((response) => response.blob())
-                        .then((blob) => {
-                          const url = window.URL.createObjectURL(blob);
-                          const link = document.createElement("a");
-                          link.href = url;
-                          link.download = `${img.name}`;
-                          link.style.display = "none";
-                          document.body.appendChild(link);
-                          link.click();
-                          document.body.removeChild(link);
-                          window.URL.revokeObjectURL(img.url);
+                          },
                         });
+
+                        console.log(
+                          "📨 Quote email added to Firestore mail queue"
+                        );
+                      } catch (error) {
+                        console.error(
+                          "Error setting price and sending email:",
+                          error
+                        );
+                      }
                     }}
                   >
-                    Download
-                  </Button>
-                </Box>
-                <Divider/>
-                </>
-              ))}
+                    Set Price
+                  </button>
+                  <select
+                    value={selectedOrder.status}
+                    onChange={handleStatusChange}
+                    style={{
+                      color: "#5A6872",
+                      borderRadius: "5px",
+                      fontWeight: 600,
+                      fontSize: "0.85rem",
+                      width: "fit-content",
+                      padding: "4px 12px",
+                      border: "1px solid #ccc",
+                    }}
+                  >
+                    <option value="Pending">PENDING</option>
+                    <option value="Due">DUE</option>
+                    <option value="Paid">PAID</option>
+                    <option value="In Progress">IN PROGRESS</option>
+                    <option value="Completed">COMPLETED</option>
+                    <option value="Cancelled">CANCELLED</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <hr
+              style={{
+                border: "none",
+                borderTop: "1px solid #b8b8b8ff",
+                margin: 0,
+              }}
+            />
+          </div>
+          <div style={{ borderLeft: "1px solid #b8b8b8ff", height: "auto" }} />
+          <div>
+            {selectedOrder.attachments?.length > 0 && (
+              <div style={{ paddingTop: 16, paddingBottom: 16 }}>
+                <div
+                  style={{
+                    color: "#666",
+                    fontWeight: 600,
+                    marginBottom: "0.5rem",
+                    marginLeft: 16,
+                    marginRight: 16,
+                  }}
+                >
+                  Uploaded Images
+                </div>
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 16,
+                    maxHeight: "20rem",
+                    overflowY: "scroll",
+                  }}
+                >
+                  {selectedOrder.attachments.map((img, index) => (
+                    <React.Fragment key={index}>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 16,
+                          marginLeft: 16,
+                          marginRight: 16,
+                          borderRadius: 8,
+                        }}
+                      >
+                        <img
+                          src={img.url}
+                          alt={`Uploaded ${index + 1}`}
+                          style={{ maxHeight: "80px", borderRadius: "4px" }}
+                        />
+                        <div style={{ flex: 1 }}>
+                          <span style={{ color: "#666", fontSize: "0.95rem" }}>
+                            {img.instructions || "No instructions"}
+                          </span>
+                        </div>
+                        <button
+                          style={{
+                            backgroundColor: "#5A6872",
+                            color: "#fff",
+                            border: "none",
+                            borderRadius: "4px",
+                            padding: "6px 16px",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                          onClick={() => {
+                            fetch(img.url)
+                              .then((response) => response.blob())
+                              .then((blob) => {
+                                const url = window.URL.createObjectURL(blob);
+                                const link = document.createElement("a");
+                                link.href = url;
+                                link.download = `${img.name}`;
+                                link.style.display = "none";
+                                document.body.appendChild(link);
+                                link.click();
+                                document.body.removeChild(link);
+                                window.URL.revokeObjectURL(img.url);
+                              });
+                          }}
+                        >
+                          Download
+                        </button>
+                      </div>
+                      <hr
+                        style={{
+                          border: "none",
+                          borderTop: "1px solid #b8b8b8ff",
+                          margin: "8px 0",
+                        }}
+                      />
+                    </React.Fragment>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+          <div style={{ borderLeft: "1px solid #b8b8b8ff", height: "auto" }} />
+          <div>
+            {selectedOrder.attachments?.length > 0 && (
+              <div style={{ paddingTop: 16, paddingBottom: 16 }}>
+                <span
+                  style={{
+                    color: "#666",
+                    fontWeight: 600,
+                    marginBottom: "0.5rem",
+                    marginLeft: 16,
+                    marginRight: 16,
+                    fontSize: "1rem",
+                  }}
+                >
+                  Upload Completed Images
+                </span>
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 16,
+                    maxHeight: "20rem",
+                    overflowY: "scroll",
+                    marginLeft: 16,
+                    marginRight: 16,
+                  }}
+                >
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/*"
+                    onChange={(e) => {
+                      const files = Array.from(e.target.files);
+                      if (!files.length) return;
+                      setPendingCompletedImages((prev) => [...prev, ...files]);
+                    }}
+                  />
+                  {/* Show already uploaded completed images */}
+                  {completedImages.map((img, index) => (
+                    <div
+                      key={index}
+                      style={{
+                        display: "flex",
+                        width: "auto",
+                        height: "auto",
+                        alignItems: "center",
+                        gap: 16,
+                        borderRadius: 8,
+                      }}
+                    >
+                      <img
+                        src={img.url}
+                        alt={`Completed ${index + 1}`}
+                        style={{ maxHeight: "80px", borderRadius: "4px" }}
+                      />
+                      <span style={{ color: "#666" }}>{img.name}</span>
+                      <button
+                        style={{
+                          backgroundColor: "#5A6872",
+                          color: "#fff",
+                          border: "none",
+                          borderRadius: "4px",
+                          padding: "6px 16px",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                        onClick={() => {
+                          fetch(img.url)
+                            .then((response) => response.blob())
+                            .then((blob) => {
+                              const url = window.URL.createObjectURL(blob);
+                              const link = document.createElement("a");
+                              link.href = url;
+                              link.download = img.name;
+                              document.body.appendChild(link);
+                              link.click();
+                              document.body.removeChild(link);
+                              window.URL.revokeObjectURL(url);
+                            });
+                        }}
+                      >
+                        Download
+                      </button>
+                    </div>
+                  ))}
+                  {/* Show pending completed images */}
+                  {pendingCompletedImages.map((file, index) => (
+                    <div
+                      key={`pending-${index}`}
+                      style={{
+                        display: "flex",
+                        width: "auto",
+                        height: "auto",
+                        alignItems: "center",
+                        gap: 16,
+                        borderRadius: 8,
+                        opacity: 0.7,
+                      }}
+                    >
+                      <img
+                        src={URL.createObjectURL(file)}
+                        alt={`Pending ${file.name}`}
+                        style={{ maxHeight: "80px", borderRadius: "4px" }}
+                      />
+                      <span style={{ color: "#666" }}>
+                        {file.name}{" "}
+                        <span style={{ color: "#a00" }}>(pending)</span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
 
-            </Box>
-          </Box>
-        )}
-      </Card>
-    </Box>
+        <div
+          style={{
+            display: "flex",
+            width: "100%",
+            justifyContent: "right",
+          }}
+        >
+          <input
+            type="button"
+            value="Send"
+            style={{
+              marginRight: "1rem",
+              marginBottom: "1rem",
+              padding: "0.5rem 1rem",
+            }}
+            onClick={async () => {
+              if (!pendingCompletedImages.length) {
+                alert("No pending completed images to upload.");
+                return;
+              }
+              try {
+                const storage = getStorage();
+                const uploaded = [];
+                for (const file of pendingCompletedImages) {
+                  const storageRef = ref(
+                    storage,
+                    `artServices/${selectedOrder.id}/COMPLETED/${file.name}`
+                  );
+                  await uploadBytes(storageRef, file);
+                  const url = await getDownloadURL(storageRef);
+                  uploaded.push({ name: file.name, url });
+                }
+                const orderRef = doc(db, "artOrders", selectedOrder.id);
+                const newCompleted = [...completedImages, ...uploaded];
+                await updateDoc(orderRef, {
+                  status: "Completed",
+                  response: newCompleted,
+                });
+                setCompletedImages(newCompleted);
+                setPendingCompletedImages([]);
+                alert("Completed images uploaded and sent!");
+              } catch (err) {
+                alert("Error uploading completed images: " + err.message);
+                console.error(err);
+              }
+            }}
+          />
+        </div>
+      </div>
+    </>
   );
 }

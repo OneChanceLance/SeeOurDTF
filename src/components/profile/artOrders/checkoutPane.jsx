@@ -1,15 +1,15 @@
 import React, { useState } from "react";
-import {
-  PaymentElement,
-  useCheckout,
-} from '@stripe/react-stripe-js';
+import { PaymentElement, useCheckout } from "@stripe/react-stripe-js";
+
+// Set to true to simulate payment success for testing
+const TEST_PAYMENT_SUCCESS = false;
 
 const validateEmail = async (email, checkout) => {
   const updateResult = await checkout.updateEmail(email);
   const isValid = updateResult.type !== "error";
 
   return { isValid, message: !isValid ? updateResult.error.message : null };
-}
+};
 
 const EmailInput = ({ email, setEmail, error, setError }) => {
   const checkout = useCheckout();
@@ -51,12 +51,12 @@ const EmailInput = ({ email, setEmail, error, setError }) => {
 const CheckoutForm = () => {
   const checkout = useCheckout();
 
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState("");
   const [emailError, setEmailError] = useState(null);
   const [message, setMessage] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  checkout.onChange('change', (session) => {
+  checkout.onChange("change", (session) => {
     // Handle changes to the checkout session
   });
 
@@ -64,6 +64,14 @@ const CheckoutForm = () => {
     e.preventDefault();
 
     setIsLoading(true);
+
+    if (TEST_PAYMENT_SUCCESS) {
+      setTimeout(() => {
+        setMessage("✅ Test mode: Payment succeeded!");
+        setIsLoading(false);
+      }, 800);
+      return;
+    }
 
     const { isValid, message } = await validateEmail(email, checkout);
     if (!isValid) {
@@ -80,7 +88,7 @@ const CheckoutForm = () => {
     // your `return_url`. For some payment methods like iDEAL, your customer will
     // be redirected to an intermediate site first to authorize the payment, then
     // redirected to the `return_url`.
-    if (confirmResult.type === 'error') {
+    if (confirmResult.type === "error") {
       setMessage(confirmResult.error.message);
     }
 
@@ -108,6 +116,6 @@ const CheckoutForm = () => {
       {message && <div id="payment-message">{message}</div>}
     </form>
   );
-}
+};
 
 export default CheckoutForm;
