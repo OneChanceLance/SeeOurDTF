@@ -1,5 +1,5 @@
 import React from "react";
-import { DPI } from '../../config/dtfConfig';
+import { DPI } from "../../config/dtfConfig";
 import { collection, addDoc } from "firebase/firestore";
 import { db } from "../../firebase"; // adjust the path if needed
 import {
@@ -71,7 +71,7 @@ export default function OrderDetails({
         boxShadow: "0 2px 6px rgba(0,0,0,0.06)",
         bgcolor: "#fff",
         zIndex: 10,
-        height: "100%",
+        maxHeight: "40rem",
         overflowY: "auto",
         transform: selectedOrder ? "translateX(0)" : "translateX(100%)",
         transition: "transform 0.4s ease",
@@ -126,7 +126,8 @@ export default function OrderDetails({
             <PersonIcon fontSize="small" />
             <Typography>
               {customerData.freshbooksClientId?.organization ||
-           `${customerData.firstName || ""} ${customerData.lastName || ""}`.trim() || "Unnamed Customer"}
+                `${customerData.firstName || ""} ${customerData.lastName || ""}`.trim() ||
+                "Unnamed Customer"}
             </Typography>
           </Box>
           <Box
@@ -140,10 +141,15 @@ export default function OrderDetails({
             <EmailIcon fontSize="small" />
             <Typography>
               {customerData.email ? (
-                <a href={`mailto:${customerData.email}`} style={{ color: "#5A6872", textDecoration: "none" }}>
+                <a
+                  href={`mailto:${customerData.email}`}
+                  style={{ color: "#5A6872", textDecoration: "none" }}
+                >
                   {customerData.email}
                 </a>
-              ) : "N/A"}
+              ) : (
+                "N/A"
+              )}
             </Typography>
           </Box>
           <Box
@@ -212,12 +218,17 @@ export default function OrderDetails({
                               </div>
                             </div>
                           </div>
-                        `
-                      }
+                        `,
+                      },
                     });
-                    console.log("📨 Completion email added to Firestore mail queue");
+                    console.log(
+                      "📨 Completion email added to Firestore mail queue"
+                    );
                   } catch (emailErr) {
-                    console.error("❌ Failed to add completion email to mail queue:", emailErr.stack || emailErr);
+                    console.error(
+                      "❌ Failed to add completion email to mail queue:",
+                      emailErr.stack || emailErr
+                    );
                   }
                 }
               }
@@ -237,14 +248,14 @@ export default function OrderDetails({
                 currentStatus === "Pending"
                   ? "#d3d3d3"
                   : currentStatus === "In Progress"
-                  ? "#b2ebf2"
-                  : currentStatus === "Downloaded"
-                  ? "#fff176"
-                  : currentStatus === "Completed"
-                  ? "#94C940"
-                  : currentStatus === "Cancelled"
-                  ? "#ffcdd2"
-                  : "#eceff1",
+                    ? "#b2ebf2"
+                    : currentStatus === "Downloaded"
+                      ? "#fff176"
+                      : currentStatus === "Completed"
+                        ? "#94C940"
+                        : currentStatus === "Cancelled"
+                          ? "#ffcdd2"
+                          : "#eceff1",
               color: "#5A6872",
               "& .MuiSelect-select": {
                 paddingRight: "24px",
@@ -304,8 +315,6 @@ export default function OrderDetails({
             </MenuItem>
           </Select>
 
-          
-
           <Box sx={{ mt: 5, display: "flex", flexDirection: "column", gap: 2 }}>
             <Button
               variant="outlined"
@@ -316,23 +325,31 @@ export default function OrderDetails({
               Delete Order
             </Button>
             <Button
-                          variant="outlined"
-                          color="info"
-                          onClick={() => {
-                            if (selectedOrder.invoice.pdfUrl) {
-                              const newTab = window.open(selectedOrder.invoice.pdfUrl, "_blank");
-                              if (!newTab || newTab.closed || typeof newTab.closed === 'undefined') {
-                                alert("Popup blocked! Please allow popups for this site to view the invoice.");
-                              }
-                            } else {
-                              alert("No invoice link available for this order.");
-                            }
-                          }}
-                          sx={{ fontWeight: 600 }}
-                          
-                        >
-                          View Invoice
-                        </Button>
+              variant="outlined"
+              color="info"
+              onClick={() => {
+                if (selectedOrder.invoice.pdfUrl) {
+                  const newTab = window.open(
+                    selectedOrder.invoice.pdfUrl,
+                    "_blank"
+                  );
+                  if (
+                    !newTab ||
+                    newTab.closed ||
+                    typeof newTab.closed === "undefined"
+                  ) {
+                    alert(
+                      "Popup blocked! Please allow popups for this site to view the invoice."
+                    );
+                  }
+                } else {
+                  alert("No invoice link available for this order.");
+                }
+              }}
+              sx={{ fontWeight: 600 }}
+            >
+              View Invoice
+            </Button>
           </Box>
         </Box>
       </Box>
@@ -343,7 +360,9 @@ export default function OrderDetails({
       <Box sx={{ display: "flex", gap: 3 }}>
         {/* Canvasses Column */}
         <Box sx={{ flex: 1, maxHeight: "60vh", overflowY: "auto", pr: 1 }}>
-          <Typography variant="subtitle2" sx={{ mb: 1 }}>DTF Sheets</Typography>
+          <Typography variant="subtitle2" sx={{ mb: 1 }}>
+            DTF Sheets
+          </Typography>
           {selectedOrder.images?.map((img, i) => (
             <Box
               key={i}
@@ -360,7 +379,10 @@ export default function OrderDetails({
                 mb: 2,
               }}
             >
-              <Box sx={{ flexShrink: 0, cursor: "pointer" }} onClick={() => setEnlargedImage(img)}>
+              <Box
+                sx={{ flexShrink: 0, cursor: "pointer" }}
+                onClick={() => setEnlargedImage(img)}
+              >
                 <img
                   src={img}
                   alt={`Canvas ${i + 1}`}
@@ -398,8 +420,8 @@ export default function OrderDetails({
                   }}
                   onClick={() => {
                     fetch(img)
-                      .then(response => response.blob())
-                      .then(blob => {
+                      .then((response) => response.blob())
+                      .then((blob) => {
                         const url = window.URL.createObjectURL(blob);
                         const link = document.createElement("a");
                         link.href = url;
@@ -423,7 +445,9 @@ export default function OrderDetails({
 
         {/* Pictures Column */}
         <Box sx={{ flex: 1, maxHeight: "60vh", overflowY: "auto", pl: 1 }}>
-          <Typography variant="subtitle2" sx={{ mb: 1 }}>Individual Pictures</Typography>
+          <Typography variant="subtitle2" sx={{ mb: 1 }}>
+            Individual Pictures
+          </Typography>
           {selectedOrder.pictures?.map((pic, index) => (
             <Box
               key={index}
@@ -440,7 +464,10 @@ export default function OrderDetails({
                 mb: 2,
               }}
             >
-              <Box sx={{ flexShrink: 0, cursor: "pointer" }} onClick={() => setEnlargedImage(pic.url)}>
+              <Box
+                sx={{ flexShrink: 0, cursor: "pointer" }}
+                onClick={() => setEnlargedImage(pic.url)}
+              >
                 <img
                   src={pic.file}
                   alt={`Uploaded ${index + 1}`}
@@ -478,8 +505,8 @@ export default function OrderDetails({
                   }}
                   onClick={() => {
                     fetch(pic.file)
-                      .then(response => response.blob())
-                      .then(blob => {
+                      .then((response) => response.blob())
+                      .then((blob) => {
                         const url = window.URL.createObjectURL(blob);
                         const link = document.createElement("a");
                         link.href = url;
@@ -526,8 +553,8 @@ export default function OrderDetails({
             }}
             onClick={() => {
               fetch(img)
-                .then(response => response.blob())
-                .then(blob => {
+                .then((response) => response.blob())
+                .then((blob) => {
                   const url = window.URL.createObjectURL(blob);
                   const link = document.createElement("a");
                   link.href = url;
@@ -544,7 +571,11 @@ export default function OrderDetails({
         ))}
       </Box>
 
-      <Dialog open={Boolean(enlargedImage)} onClose={() => setEnlargedImage(null)} maxWidth="md">
+      <Dialog
+        open={Boolean(enlargedImage)}
+        onClose={() => setEnlargedImage(null)}
+        maxWidth="md"
+      >
         <Box sx={{ p: 2, textAlign: "center", backgroundColor: "#fff" }}>
           <img
             src={enlargedImage}

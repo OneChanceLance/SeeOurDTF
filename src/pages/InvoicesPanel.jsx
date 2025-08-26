@@ -408,10 +408,16 @@ const InvoicesPanel = ({ users, stackedOrders, orders }) => {
       )}
       <div className="recent-orders">
         {[...enrichedStackedOrders]
+          // only show stacks that still have uninvoiced items
+          .filter((o) =>
+            Array.isArray(o.matchingOrders)
+              ? o.matchingOrders.length > 0
+              : false
+          )
           .sort((a, b) => {
             const aTime = a.lastCleared?.seconds || 0;
             const bTime = b.lastCleared?.seconds || 0;
-            return aTime - bTime; // oldest first
+            return aTime - bTime;
           })
           .slice(0, 4)
           .map((order) => (
@@ -427,7 +433,7 @@ const InvoicesPanel = ({ users, stackedOrders, orders }) => {
               <span className="name">{order.customerName}</span>
               <div id="cardFooter">
                 <span id="count">
-                  Pending: {Object.keys(order.orders || {}).length}
+                  Pending: {order.matchingOrders?.length || 0}
                 </span>
                 <span id="cost">${order.totalCost.toFixed(2)}</span>
               </div>

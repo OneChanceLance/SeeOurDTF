@@ -314,9 +314,11 @@ async function createAndSendInvoice({
 
   // If Stripe payment, mark the invoice as paid
   if (paymentType === "Stripe") {
-    const totalAmount = pictures.reduce((sum, pic) => {
-      return sum + pic.widthIn * pic.heightIn * rate * pic.quantity;
-    }, 0);
+    const subtotal = pictures.reduce((sum, pic) =>
+      sum + pic.widthIn * pic.heightIn * rate * pic.quantity
+      , 0);
+    const fee = subtotal * 0.03;
+    const totalAmount = subtotal + fee;
 
     const paymentUrl = `https://api.freshbooks.com/accounting/account/${freshbooksAccountId}/payments/payments`;
     const paymentPayload = {

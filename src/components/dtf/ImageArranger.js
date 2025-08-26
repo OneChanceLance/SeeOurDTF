@@ -31,7 +31,7 @@ const PAGE_WIDTH = SHEET_WIDTH_IN * DPI; // 22in × 300 DPI = 6600px
 const PAGE_HEIGHT = SHEET_HEIGHT_IN * DPI;
 
 const MARGIN = 1;
-const GAP = 30;
+const GAP = 150;
 const SCALE_FACTOR = 1; // Define a single variable for scaling (adjust for preview size)
 
 const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, images, setImages }, ref) {
@@ -78,7 +78,6 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
     // Always enforce fixed 22in width, even empty
     canvas.style.width = `${SHEET_WIDTH_IN}in`;
     canvas.style.boxShadow = "0 4px 12px rgba(0, 0, 0, 0.1)";
-    canvas.style.marginBottom = "1rem";
     canvas.width = PAGE_WIDTH;
     canvas.height = PAGE_HEIGHT;
     // Do NOT set canvas.style.height here; it will be set after trimming.
@@ -90,7 +89,6 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
     canvasContainer.style.alignItems = "center";
     // Enforce fixed 22in container width to match canvas
     canvasContainer.style.width = `${SHEET_WIDTH_IN}in`;
-    canvasContainer.style.marginRight = "10px";
     canvasContainer.appendChild(canvas);
     container.appendChild(canvasContainer);
 
@@ -127,14 +125,14 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
     const frag = document.createDocumentFragment();
     const pages = [];
 
-    const IMAGE_PADDING = 10;
+    const IMAGE_PADDING = 0;
 
     const allInstances = [];
     images.forEach(img => {
       for (let i = 0; i < img.quantity; i++) allInstances.push(img);
     });
 
-    const packer = new MaxRectsPacker(PAGE_WIDTH, PAGE_HEIGHT, GAP, { smart: true, pot: false });
+    const packer = new MaxRectsPacker(PAGE_WIDTH, PAGE_HEIGHT, GAP, { smart: true, pot: false, allowRotation: true });
 
     const rectsToPack = allInstances.map((img, i) => {
       const w = img.widthIn * DPI;
@@ -147,28 +145,80 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
     packer.bins.forEach((bin, i) => {
       const { canvas, ctx } = createNewPage(i + 1, frag);
 
+      // --- Row-leveling pass (non-rotated identical images) ---
+      // If two or more identical images (same name & size) are roughly on the same row
+      // we snap their Y to a shared baseline to keep them level. We skip rotated ones entirely.
+      const LEVEL_TOL = 12; // px tolerance: only nudge small differences to avoid overlaps
+      const groups = new Map();
+      bin.rects.forEach(r => {
+        if (r.rot) return; // do not move rotated placements
+        const key = `${r.data.img.name}|${r.width}x${r.height}|nr`;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(r);
+      });
+      // For each group, make left-to-right clusters of rects that share a similar Y
+      // and snap each cluster (with 2+ rects) to the cluster's minimum Y.
+      groups.forEach(list => {
+        list.sort((a, b) => a.x - b.x);
+        let cluster = [];
+        let baseline = null;
+        const flush = () => {
+          if (cluster.length >= 2 && baseline !== null) {
+            const targetY = Math.min(...cluster.map(rr => rr.y));
+            cluster.forEach(rr => { rr.y = targetY; });
+          }
+          cluster = [];
+          baseline = null;
+        };
+        list.forEach(r => {
+          if (baseline === null) {
+            cluster = [r];
+            baseline = r.y;
+          } else if (Math.abs(r.y - baseline) <= LEVEL_TOL) {
+            cluster.push(r);
+            baseline = Math.min(baseline, r.y);
+          } else {
+            flush();
+            cluster = [r];
+            baseline = r.y;
+          }
+        });
+        flush();
+      });
+
       bin.rects.forEach(rect => {
         const imgObj = rect.data.img;
         const w = rect.width;
         const h = rect.height;
-        const cacheKey = `${imgObj.name}_${w}_${h}_false`;
+        const rotated = !!rect.rot; // maxrects-packer sets rot when rotated placement is used
+
+        const cacheKey = `${imgObj.name}_${rotated ? h : w}_${rotated ? w : h}_${rotated}`;
         let renderedCanvas;
 
         if (imageCache.has(cacheKey)) {
           renderedCanvas = imageCache.get(cacheKey);
         } else {
           const offCanvas = document.createElement("canvas");
-          offCanvas.width = w;
-          offCanvas.height = h;
+          offCanvas.width = rotated ? h : w;
+          offCanvas.height = rotated ? w : h;
           const offCtx = offCanvas.getContext("2d");
-          offCtx.drawImage(imgObj.image, 0, 0, w, h);
+          if (rotated) {
+            // draw the source rotated 90deg CW
+            offCtx.save();
+            offCtx.translate(offCanvas.width, 0);
+            offCtx.rotate(Math.PI / 2);
+            offCtx.drawImage(imgObj.image, 0, 0, w, h);
+            offCtx.restore();
+          } else {
+            offCtx.drawImage(imgObj.image, 0, 0, w, h);
+          }
           imageCache.set(cacheKey, offCanvas);
           renderedCanvas = offCanvas;
         }
 
         ctx.drawImage(
           renderedCanvas,
-          rect.x + IMAGE_PADDING / 2,
+          rect.x,
           rect.y + IMAGE_PADDING / 2,
           renderedCanvas.width,
           renderedCanvas.height
@@ -176,9 +226,9 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
       });
 
       // Trim to actual size based on content bounds
-      const maxY = bin.rects.reduce((max, rect) => Math.max(max, rect.y + rect.height), 0);
+      const maxY = bin.rects.reduce((max, rect) => Math.max(max, rect.y + rect.height + IMAGE_PADDING), 0);
       const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      canvas.height = maxY + IMAGE_PADDING;
+      canvas.height = maxY;
       ctx.putImageData(imgData, 0, 0);
       canvas.style.width = `${SHEET_WIDTH_IN}in`;
       canvas.style.height = `${canvas.height / DPI}in`;
@@ -227,10 +277,7 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
     );
     let previewImages = [];
 
-    // If image count is very large, delegate to WebGL arranger
-    if (images.length > 100) {
-      return await arrangeWithWebGL(images, { DPI, SHEET_WIDTH_IN, SHEET_HEIGHT_IN });
-    }
+
 
     // Fast preview path: skip PNG.js metadata embedding
     if (!embedMetadata) {
@@ -266,36 +313,38 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
 
     // --- Metadata-embedding path (PNG.js) ---
     const IMAGE_PADDING = 10;
+    const MARGIN_X = 0;   // no left/right margin (machine already has 1in)
+    const MARGIN_Y = MARGIN; // keep existing top/bottom behavior
     const container = canvasContainerRef.current;
     container.innerHTML = "";
     const frag = document.createDocumentFragment();
     let pageNum = 1;
     let { canvas, ctx } = createNewPage(pageNum, frag);
-    let cursorX = MARGIN, cursorY = MARGIN, rowHeight = 0;
-    const pages = [{ canvas, ctx, pageMaxY: MARGIN, pageMaxX: MARGIN }];
+    let cursorX = 0, cursorY = MARGIN_Y, rowHeight = 0;
+    const pages = [{ canvas, ctx, pageMaxY: MARGIN_Y, pageMaxX: 0 }];
     const drawImage = (imgObj) => {
       const w = imgObj.widthIn * DPI;
       const h = imgObj.heightIn * DPI;
       let rotated = false;
-      if (cursorX + w > PAGE_WIDTH - MARGIN) {
+      if (cursorX + w > PAGE_WIDTH - MARGIN_X) {
         if (
-          cursorX + h <= PAGE_WIDTH - MARGIN &&
-          cursorY + w <= PAGE_HEIGHT - MARGIN
+          cursorX + h <= PAGE_WIDTH - MARGIN_X &&
+          cursorY + w <= PAGE_HEIGHT - MARGIN_Y
         ) {
           rotated = true;
         } else {
-          cursorX = MARGIN;
+          cursorX = 0;
           cursorY += rowHeight + GAP;
           rowHeight = 0;
         }
       }
-      if ((rotated ? cursorY + w : cursorY + h) > PAGE_HEIGHT - MARGIN) {
+      if ((rotated ? cursorY + w : cursorY + h) > PAGE_HEIGHT - MARGIN_Y) {
         pageNum++;
         ({ canvas, ctx } = createNewPage(pageNum, frag));
-        cursorX = MARGIN;
-        cursorY = MARGIN;
+        cursorX = 0;
+        cursorY = MARGIN_Y;
         rowHeight = 0;
-        pages.push({ canvas, ctx, pageMaxY: MARGIN });
+        pages.push({ canvas, ctx, pageMaxY: MARGIN_Y, pageMaxX: 0 });
       }
       const cacheKey = `${imgObj.name}_${w}_${h}_${rotated}`;
       let renderedCanvas;
@@ -329,7 +378,7 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
       const drawH = renderedCanvas.height;
       const page = pages[pages.length - 1];
       page.pageMaxY = Math.max(page.pageMaxY, cursorY + drawH + IMAGE_PADDING);
-      page.pageMaxX = Math.max(page.pageMaxX, cursorX + drawW + IMAGE_PADDING);
+      page.pageMaxX = Math.max(page.pageMaxX, cursorX + drawW);
       cursorX += drawW + GAP + IMAGE_PADDING;
       rowHeight = Math.max(rowHeight, drawH + IMAGE_PADDING);
     };
@@ -349,8 +398,8 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
       const { canvas, ctx, pageMaxY, pageMaxX } = page;
       // Trim pixel buffer to content bounds
       const prevImage = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      canvas.width = page.pageMaxX + MARGIN;
-      canvas.height = page.pageMaxY + MARGIN;
+      canvas.width = page.pageMaxX;
+      canvas.height = page.pageMaxY + MARGIN_Y;
       ctx.putImageData(prevImage, 0, 0);
       // Enforce fixed width, dynamic height
       canvas.style.width = `${SHEET_WIDTH_IN}in`;
@@ -525,16 +574,11 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
                     const scale = 0.04;
                     el.width = srcCanvas.width * scale;
                     el.height = srcCanvas.height * scale;
-
-                    const img = new window.Image();
-                    img.onload = () => {
-                      const ctx = el.getContext("2d");
-                      ctx.clearRect(0, 0, el.width, el.height);
-                      ctx.imageSmoothingEnabled = true;
-                      ctx.imageSmoothingQuality = "high";
-                      ctx.drawImage(img, 0, 0, el.width, el.height);
-                    };
-                    img.src = srcCanvas.toDataURL("image/png");
+                    const ctx = el.getContext("2d");
+                    ctx.clearRect(0, 0, el.width, el.height);
+                    ctx.imageSmoothingEnabled = true;
+                    ctx.imageSmoothingQuality = "high";
+                    ctx.drawImage(srcCanvas, 0, 0, el.width, el.height);
                   }
                 }}
               />
@@ -601,9 +645,19 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
           }}
           onClick={() => setSelectedCanvas(null)}
         >
-          <img
-            src={selectedCanvas.toDataURL()}
-            alt="Enlarged preview"
+          <canvas
+            ref={(el) => {
+              if (el && selectedCanvas) {
+                // draw at native size; CSS will constrain display
+                el.width = selectedCanvas.width;
+                el.height = selectedCanvas.height;
+                const ctx = el.getContext('2d');
+                ctx.clearRect(0, 0, el.width, el.height);
+                ctx.imageSmoothingEnabled = true;
+                ctx.imageSmoothingQuality = 'high';
+                ctx.drawImage(selectedCanvas, 0, 0);
+              }
+            }}
             style={{
               maxWidth: "90vw",
               maxHeight: "90vh",
