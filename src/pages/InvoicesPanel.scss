@@ -184,7 +184,6 @@
 .search {
   appearance: unset;
   border: none;
-
   flex-grow: 1;
   padding: 0.6rem 1rem;
   border-radius: 12px;
@@ -430,8 +429,12 @@ select {
   .options {
     display: flex;
     flex-direction: column;
-    width: 30%;
+    width: 40%;
     gap: 5px;
+    max-height: 15rem;
+    overflow-y: scroll;
+    padding: 1rem;
+    scrollbar-width: thin;
 
     .option {
       display: flex;
@@ -512,7 +515,7 @@ select {
   }
 
   .lineItems {
-    width: 70%;
+    width: 60%;
     .line {
       display: flex;
       color: #41474b;

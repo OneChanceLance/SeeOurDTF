@@ -15,7 +15,7 @@ import useMediaQuery from "@mui/material/useMediaQuery";
 function Login() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
-  
+
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -141,7 +141,7 @@ function Login() {
               LOGIN
             </Typography>
             {error && <Typography color="error" align="center" sx={{ width: '100%', textAlign: 'center' }}>{error}</Typography>}
-            <div component="form" onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '80%', zIndex: -1 }}>
+            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '80%', zIndex: -1 }}>
               <TextField
                 fullWidth
                 label="Email"
@@ -239,7 +239,7 @@ function Login() {
                 </Button>
                 to save your information for fast reorders!
               </Typography>
-            </div>
+            </form>
 
           </div>
         </div>
