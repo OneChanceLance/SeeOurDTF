@@ -56,6 +56,60 @@ const isIOS = () => {
 // Cache for pre-rendered image canvases (to avoid redundant draw+rotate)
 const imageCache = new Map();
 
+// --- Transparent border trim helper ---
+function trimTransparentBorder(imgEl, alphaThreshold = 10) {
+  try {
+    const w = imgEl.naturalWidth || imgEl.width;
+    const h = imgEl.naturalHeight || imgEl.height;
+    if (!w || !h) return { changed: false };
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const x = c.getContext('2d');
+    x.drawImage(imgEl, 0, 0);
+    const { data } = x.getImageData(0, 0, w, h);
+    let top = 0, left = 0, right = w - 1, bottom = h - 1;
+    const isOpaqueAt = (px) => data[px + 3] > alphaThreshold;
+    // scan top
+    for (; top <= bottom; top++) {
+      let found = false; const row = top * w * 4;
+      for (let col = 0; col < w; col++) { if (isOpaqueAt(row + col * 4)) { found = true; break; } }
+      if (found) break;
+    }
+    // scan bottom
+    for (; bottom >= top; bottom--) {
+      let found = false; const row = bottom * w * 4;
+      for (let col = 0; col < w; col++) { if (isOpaqueAt(row + col * 4)) { found = true; break; } }
+      if (found) break;
+    }
+    // scan left
+    for (; left <= right; left++) {
+      let found = false;
+      for (let row = top; row <= bottom; row++) {
+        const px = row * w * 4 + left * 4; if (isOpaqueAt(px)) { found = true; break; }
+      }
+      if (found) break;
+    }
+    // scan right
+    for (; right >= left; right--) {
+      let found = false;
+      for (let row = top; row <= bottom; row++) {
+        const px = row * w * 4 + right * 4; if (isOpaqueAt(px)) { found = true; break; }
+      }
+      if (found) break;
+    }
+    const cropW = Math.max(0, right - left + 1);
+    const cropH = Math.max(0, bottom - top + 1);
+    if (cropW <= 0 || cropH <= 0 || (cropW === w && cropH === h)) return { changed: false };
+    const out = document.createElement('canvas');
+    out.width = cropW; out.height = cropH;
+    out.getContext('2d').drawImage(c, left, top, cropW, cropH, 0, 0, cropW, cropH);
+    return { changed: true, canvas: out, crop: { left, top, width: cropW, height: cropH }, orig: { width: w, height: h } };
+  } catch (e) {
+    console.warn('trimTransparentBorder failed', e);
+    return { changed: false };
+  }
+}
+
 // Stub for WebGL-based arrangement (for massive layouts)
 async function arrangeWithWebGL(images, config) {
   console.warn("Using WebGL arrangement for large image sets (not fully implemented).");
@@ -114,6 +168,7 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
   const [uploadProgressCount, setUploadProgressCount] = useState(0);
   const [uploadProgressTotal, setUploadProgressTotal] = useState(0);
   const canvasContainerRef = useRef(null);
+  const [cropNotice, setCropNotice] = useState("");
 
   useEffect(() => {
     console.log('[ImageArranger] Subscribing to user rate');
@@ -132,6 +187,16 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
       });
       return () => unsubscribe();
     }
+  }, []);
+
+  useEffect(() => {
+    const handler = (e) => {
+      const n = Math.max(1, Number(e?.detail?.count) || 1);
+      setCropNotice('Whitespace cropped automatically on ' + n + ' image' + (n > 1 ? 's' : '') + '.');
+      setTimeout(() => setCropNotice(''), 2500);
+    };
+    document.addEventListener('sodtf-crop-toast', handler);
+    return () => document.removeEventListener('sodtf-crop-toast', handler);
   }, []);
 
   const handleImageSizeChange = (index, newWidthIn, newHeightIn) => {
@@ -175,18 +240,35 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
   const handleImageUpload = (e) => {
     console.log('[ImageArranger] handleImageUpload: files =', e?.target?.files?.length || 0);
     const files = Array.from(e.target.files);
+    let croppedCount = 0;
     const imagePromises = files.map((file) => {
       return new Promise((resolve) => {
         const img = new Image();
-        img.onload = () =>
-          resolve({
-            src: img.src,
+        img.onload = () => {
+          // Attempt to trim transparent borders
+          const trim = trimTransparentBorder(img, 10);
+          const finish = (srcUrl, pxW, pxH) => resolve({
+            src: srcUrl,
             fileName: file.name,
             quantity: 1,
-            widthIn: img.width / DPI,
-            heightIn: img.height / DPI,
-            name: file.name.split(".")[0], // default name from file
+            widthIn: pxW / DPI,
+            heightIn: pxH / DPI,
+            name: file.name.split(".")[0],
           });
+          if (trim && trim.changed && trim.canvas) {
+            try {
+              croppedCount += 1;
+              trim.canvas.toBlob((blob) => {
+                const url = URL.createObjectURL(blob);
+                finish(url, trim.canvas.width, trim.canvas.height);
+              }, 'image/png');
+            } catch (_) {
+              finish(img.src, img.width, img.height);
+            }
+          } else {
+            finish(img.src, img.width, img.height);
+          }
+        };
         img.src = URL.createObjectURL(file);
       });
     });
@@ -194,6 +276,10 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
     Promise.all(imagePromises).then((loaded) => {
       console.log('[ImageArranger] handleImageUpload: loaded =', loaded.length);
       setImages((prev) => [...prev, ...loaded]);
+      if (croppedCount > 0) {
+        setCropNotice(`Whitespace cropped automatically on ${croppedCount} image${croppedCount > 1 ? 's' : ''}.`);
+        setTimeout(() => setCropNotice(""), 2500);
+      }
     });
   };
 
@@ -409,6 +495,26 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
         return Promise.resolve();
       })
     );
+    // Auto-crop transparent borders after load, once per image
+    try {
+      let croppedCount = 0;
+      images.forEach((img) => {
+        if (!img || !img.image || img._cropChecked) return;
+        let result = null;
+        try { result = trimTransparentBorder(img.image, 10); } catch (_) { result = null; }
+        if (result && result.changed && result.canvas) {
+          img.image = result.canvas;
+          img.widthIn = roundSize(result.canvas.width / DPI);
+          img.heightIn = roundSize(result.canvas.height / DPI);
+          croppedCount += 1;
+        }
+        img._cropChecked = true;
+      });
+      if (croppedCount > 0) {
+        setCropNotice('Whitespace cropped automatically on ' + croppedCount + ' image' + (croppedCount > 1 ? 's' : '') + '.');
+        setTimeout(() => setCropNotice(""), 2500);
+      }
+    } catch (e) { /* ignore */ }
     let previewImages = [];
     try {
       // Fast preview path: skip PNG.js metadata embedding
@@ -931,6 +1037,15 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
 
   return (
     <>
+      {!!cropNotice && (
+        <Box sx={{
+          position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)',
+          background: '#1f2937', color: 'white', px: 2, py: 1, borderRadius: 1.5,
+          boxShadow: '0 6px 20px rgba(0,0,0,0.25)', zIndex: 1400, fontFamily: 'Anek Latin'
+        }}>
+          {cropNotice}
+        </Box>
+      )}
       {(isArranging || isUploadingSheets) && (
         <Box sx={{
           position: 'fixed',
@@ -1065,14 +1180,18 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
                   ref={(el) => {
                     if (el && pageCanvases[currentPageIndex]) {
                       const srcCanvas = pageCanvases[currentPageIndex];
+                      if (!srcCanvas || !srcCanvas.width || !srcCanvas.height) return;
                       const scale = 0.04;
-                      el.width = srcCanvas.width * scale;
-                      el.height = srcCanvas.height * scale;
+                      const w = Math.max(1, Math.round(srcCanvas.width * scale));
+                      const h = Math.max(1, Math.round(srcCanvas.height * scale));
+                      el.width = w;
+                      el.height = h;
                       const ctx = el.getContext("2d");
-                      ctx.clearRect(0, 0, el.width, el.height);
+                      if (!ctx) return;
+                      ctx.clearRect(0, 0, w, h);
                       ctx.imageSmoothingEnabled = true;
                       ctx.imageSmoothingQuality = "high";
-                      ctx.drawImage(srcCanvas, 0, 0, el.width, el.height);
+                      try { ctx.drawImage(srcCanvas, 0, 0, w, h); } catch (e) { /* ignore */ }
                     }
                   }}
                 />
