@@ -39,6 +39,7 @@ export default function OrderDetails({
   const [enlargedImage, setEnlargedImage] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [isCreatingInvoice, setIsCreatingInvoice] = useState(false);
+  const [cropToast, setCropToast] = useState("");
   const [isBuildingSheets, setIsBuildingSheets] = useState(false);
   const [buildUploadedCount, setBuildUploadedCount] = useState(0);
   const [buildUploadTotal, setBuildUploadTotal] = useState(0);
@@ -151,6 +152,28 @@ export default function OrderDetails({
 
   // ---- Build sheets from order's pictures (admin action) ----
   async function buildSheetsFromPictures(picturesList = []) {
+    // Helper: trim transparent border and compute size ratios
+    const trimTransparentBorder = (imgEl, alphaThreshold = 10) => {
+      try {
+        const w = imgEl.naturalWidth || imgEl.width;
+        const h = imgEl.naturalHeight || imgEl.height;
+        if (!w || !h) return { changed: false };
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        const x = c.getContext('2d'); x.drawImage(imgEl, 0, 0);
+        const { data } = x.getImageData(0, 0, w, h);
+        let top = 0, left = 0, right = w - 1, bottom = h - 1;
+        const isOpaqueAt = (px) => data[px + 3] > alphaThreshold;
+        for (; top <= bottom; top++) { let f=false; const row=top*w*4; for (let col=0; col<w; col++){ if(isOpaqueAt(row+col*4)){ f=true; break;} } if(f) break; }
+        for (; bottom >= top; bottom--) { let f=false; const row=bottom*w*4; for (let col=0; col<w; col++){ if(isOpaqueAt(row+col*4)){ f=true; break;} } if(f) break; }
+        for (; left <= right; left++) { let f=false; for(let row=top; row<=bottom; row++){ const px=row*w*4+left*4; if(isOpaqueAt(px)){ f=true; break; } } if(f) break; }
+        for (; right >= left; right--) { let f=false; for(let row=top; row<=bottom; row++){ const px=row*w*4+right*4; if(isOpaqueAt(px)){ f=true; break; } } if(f) break; }
+        const cropW = Math.max(0, right-left+1); const cropH = Math.max(0, bottom-top+1);
+        if (cropW <= 0 || cropH <= 0 || (cropW === w && cropH === h)) return { changed: false };
+        const out = document.createElement('canvas'); out.width = cropW; out.height = cropH;
+        out.getContext('2d').drawImage(c, left, top, cropW, cropH, 0, 0, cropW, cropH);
+        return { changed: true, canvas: out, ratioX: cropW / w, ratioY: cropH / h };
+      } catch (e) { console.warn('OrderDetails trim failed', e); return { changed: false }; }
+    };
     // Preload images
     await Promise.all(
       (picturesList || []).map((pic) => {
@@ -179,17 +202,27 @@ export default function OrderDetails({
     const GAP = 225;
     const MARGIN_PX = Math.round(1 * DPI); // 1-inch margins on all sides
 
-    // Expand by quantity
+    // Precompute trims and expand by quantity with effective sizes
+    const trimInfo = new Map();
+    let croppedCount = 0;
+    (picturesList || []).forEach((img) => {
+      const el = img.__imageEl;
+      const t = trimTransparentBorder(el, 10);
+      if (t.changed) croppedCount++;
+      trimInfo.set(img, t);
+    });
+
     const instances = [];
     (picturesList || []).forEach((img) => {
       const q = Math.max(1, Number(img.quantity) || 1);
-      for (let i = 0; i < q; i++) instances.push(img);
+      const t = trimInfo.get(img) || { changed: false, ratioX: 1, ratioY: 1 };
+      for (let i = 0; i < q; i++) instances.push({ base: img, trim: t });
     });
 
     // Pack
     const rects = instances.map((p, i) => ({
-      width: Math.round((Number(p.widthIn) || 0) * DPI),
-      height: Math.round((Number(p.heightIn) || 0) * DPI),
+      width: Math.round((Number(p.base.widthIn) || 0) * (p.trim?.ratioX || 1) * DPI),
+      height: Math.round((Number(p.base.heightIn) || 0) * (p.trim?.ratioY || 1) * DPI),
       data: { idx: i },
     }));
     const packer = new MaxRectsPacker(
@@ -213,7 +246,7 @@ export default function OrderDetails({
       const x = c.getContext("2d");
       for (const r of bin.rects) {
         const p = instances[r.data.idx];
-        const el = p && p.__imageEl;
+        const el = (p.trim && p.trim.changed && p.trim.canvas) ? p.trim.canvas : (p.base && p.base.__imageEl);
         if (!el) continue;
         const w = r.width,
           h = r.height;
@@ -250,6 +283,10 @@ export default function OrderDetails({
       } catch (e) {
         console.warn("OrderDetails: toDataURL failed for a sheet", e);
       }
+    }
+    if (croppedCount > 0) {
+      setCropToast(`Whitespace cropped automatically on ${croppedCount} image${croppedCount > 1 ? 's' : ''}.`);
+      setTimeout(() => setCropToast(""), 2500);
     }
     return dataUrls;
   }
@@ -732,6 +769,17 @@ export default function OrderDetails({
 
   return (
     <div className="od">
+      {!!cropToast && (
+        <div
+          style={{
+            position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)',
+            background: '#1f2937', color: '#fff', padding: '6px 12px', borderRadius: 12,
+            boxShadow: '0 6px 20px rgba(0,0,0,0.25)', zIndex: 5000, fontFamily: 'Anek Latin'
+          }}
+        >
+          {cropToast}
+        </div>
+      )}
       {/* header */}
       <div className="od-head">
         <div className="od-title">
