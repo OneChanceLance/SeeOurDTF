@@ -7,6 +7,7 @@ import {
   query,
 } from "firebase/firestore";
 import React, { useEffect, useState } from "react";
+import { roundMoney } from "../utils/money";
 import { updateDoc, arrayRemove, serverTimestamp } from "firebase/firestore";
 import { db } from "../firebase";
 import "./InvoicesPanel.scss";
@@ -38,11 +39,12 @@ const InvoicesPanel = ({ users, stackedOrders, orders }) => {
         .map((id) => orders.find((ord) => ord.id === id))
         .filter(Boolean);
 
-      // Calculate total cost from matching orders
-      const totalCost = matchingOrders.reduce((sum, order) => {
-        const val = parseFloat(order?.total || 0);
-        return sum + (isNaN(val) ? 0 : val);
+      // Calculate total cost from matching orders (rounded at the end by thousandth rule)
+      const totalCostRaw = matchingOrders.reduce((sum, order) => {
+        const val = Number(order?.total || 0);
+        return sum + (Number.isFinite(val) ? val : 0);
       }, 0);
+      const totalCost = roundMoney(totalCostRaw);
 
       return {
         ...stack,
@@ -99,7 +101,9 @@ const InvoicesPanel = ({ users, stackedOrders, orders }) => {
       return;
     }
 
-    const pictures = checkedOrderObjs.flatMap((ord) => ord.pictures);
+    const pictures = checkedOrderObjs.flatMap((ord) =>
+      Array.isArray(ord?.pictures) ? ord.pictures : []
+    );
     const matchingUser = users.find((u) => u.id === selectedStack.id);
     const customerId =
       matchingUser?.freshbooksClientId?.id ||
@@ -288,10 +292,10 @@ const InvoicesPanel = ({ users, stackedOrders, orders }) => {
                           <span id="orderId">Order ID: {ord.id}</span>
                           <div className="footer">
                             <span id="total">
-                              Total: ${parseFloat(ord.total || 0).toFixed(2)}
+                              Total: ${roundMoney(Number(ord.total || 0)).toFixed(2)}
                             </span>
                             <span id="pictures">
-                              Pictures: {ord.pictures.length}{" "}
+                              Pictures: {Array.isArray(ord.pictures) ? ord.pictures.length : 0}{" "}
                             </span>
                           </div>
                         </div>
@@ -334,8 +338,7 @@ const InvoicesPanel = ({ users, stackedOrders, orders }) => {
                               fontWeight: "500",
                             }}
                           >
-                            <span>Total:</span> $
-                            {parseFloat(ord.total || 0).toFixed(2)}
+                            <span>Total:</span> ${roundMoney(Number(ord.total || 0)).toFixed(2)}
                           </div>
                           {/* Pictures listing */}
                           <div
@@ -349,21 +352,9 @@ const InvoicesPanel = ({ users, stackedOrders, orders }) => {
                                 const rate =
                                   matchingUser?.rate ?? pic.rate ?? 0;
                                 const totalLine = (() => {
-                                  let widthHeight =
-                                    parseFloat(pic.widthIn) *
-                                    parseFloat(pic.heightIn);
-                                  widthHeight =
-                                    Math.round(widthHeight * 100) / 100; // round after multiplying width × height
-
-                                  let rateTotal =
-                                    widthHeight * parseFloat(rate);
-                                  rateTotal = Math.round(rateTotal * 100) / 100; // round after multiplying by rate
-
-                                  let quantityTotal =
-                                    rateTotal * parseFloat(pic.quantity);
-                                  quantityTotal =
-                                    Math.round(quantityTotal * 100) / 100; // round after multiplying by quantity
-
+                                  const widthHeight = Number(pic.widthIn) * Number(pic.heightIn);
+                                  const rateTotal = roundMoney(widthHeight * Number(rate));
+                                  const quantityTotal = roundMoney(rateTotal * Number(pic.quantity));
                                   return quantityTotal.toFixed(2);
                                 })();
                                 return (
@@ -435,7 +426,7 @@ const InvoicesPanel = ({ users, stackedOrders, orders }) => {
                 <span id="count">
                   Pending: {order.matchingOrders?.length || 0}
                 </span>
-                <span id="cost">${order.totalCost.toFixed(2)}</span>
+                <span id="cost">${roundMoney(order.totalCost).toFixed(2)}</span>
               </div>
             </div>
           ))}

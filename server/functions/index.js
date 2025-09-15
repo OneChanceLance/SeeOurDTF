@@ -6,6 +6,7 @@ exports.refreshToken = require('./refreshToken').refreshToken
 exports.grantAdminClaimIfEligible = require('./grantAdminClaimIfEligible').grantAdminClaimIfEligible;
 exports.refreshTokenScheduled = require('./refreshToken').refreshTokenScheduled
 exports.getOutstandingBalance = require("./utils/freshbooksHandler").getOutstandingBalance;
+exports.convertPngDpi = require('./convertPngDpi').convertPngDpi;
 
 const functions = require("firebase-functions");
 const { createAndSendInvoice } = require("./utils/invoiceCreation");

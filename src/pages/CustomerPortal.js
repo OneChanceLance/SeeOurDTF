@@ -5,6 +5,7 @@ import UploadButton from '../components/dtf/UploadButton';
 import ArrangeButton from '../components/dtf/ArrangeButton';
 import ClockIcon from '@mui/icons-material/AccessTime';
 import { v4 as uuidv4 } from 'uuid';
+import { roundSize } from '../utils/money';
 import { auth } from '../firebase';
 import { getStorage, ref, listAll, getDownloadURL } from "firebase/storage";
 import RecentlyUploaded from '../components/dtf/RecentlyUploaded';
@@ -12,10 +13,39 @@ import Button from '@mui/material/Button';
 import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 
+// --- drag & drop helpers ---
+function isImageFile(file) {
+  return file && file.type && file.type.startsWith('image/');
+}
+function loadImageMetaFromFile(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const widthIn = roundSize(img.width / 100);
+      const heightIn = roundSize(img.height / 100);
+      resolve({
+        name: file.name,
+        widthIn,
+        heightIn,
+        quantity: 1,
+        src: url,
+        file,
+        lockAspectRatio: true,
+      });
+    };
+    img.onerror = (e) => {
+      URL.revokeObjectURL(url);
+      reject(e);
+    };
+    img.src = url;
+  });
+}
+
 // Native IndexedDB helpers for session persistence
 function getDb() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('dtfSessionDb', 1);
+    const request = indexedDB.open('dtfSessionDb');
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains('sessions')) {
@@ -102,7 +132,7 @@ function VideoWithPlayOverlay() {
             transition: 'background 0.2s'
           }}
         >
-          <span style={{ fontSize: '2.8rem', color: '#94C940', borderRadius: '50%', backgroundColor: 'transparent',  padding: '0.4em 0.55em' }}>
+          <span style={{ fontSize: '2.8rem', color: '#94C940', borderRadius: '50%', backgroundColor: 'transparent', padding: '0.4em 0.55em' }}>
             ▶
           </span>
         </div>
@@ -114,20 +144,25 @@ function VideoWithPlayOverlay() {
 function App() {
   const [images, setImages] = useState([]);
   const [previewImages, setPreviewImages] = useState([]);
+  const [sheetDataUrls, setSheetDataUrls] = useState([]);
+  const [sheetGroups, setSheetGroups] = useState([]);
   const [orderDetails, setOrderDetails] = useState([]);
   const [totalImages, setTotalImages] = useState(0);
   const [totalCost, setTotalCost] = useState(0);
   const [squareInches, setSquareInches] = useState(0);
   const [pictures, setPictures] = useState([]);
+  const [previewMode, setPreviewMode] = useState('full');
   const [recentImages, setRecentImages] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [showRecentDialog, setShowRecentDialog] = useState(false);
   const arrangerRef = useRef();
-    const theme = useTheme();
+  const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
 
-
   const [sessionId, setSessionId] = useState(null);
+
+  const [isDragging, setIsDragging] = useState(false);
+  const dragCounter = useRef(0);
 
   const loadRecentImages = async (uid) => {
     const storage = getStorage();
@@ -161,17 +196,102 @@ function App() {
     })();
   }, []);
 
+  const handleDropFiles = async (fileList) => {
+    const files = Array.from(fileList || []).filter(isImageFile);
+    if (!files.length) return;
+    try {
+      const newImages = await Promise.all(files.map(loadImageMetaFromFile));
+      setImages(prev => {
+        const updated = [...prev, ...newImages];
+        const serializableImages = updated.map(img => ({
+          name: img.name || img.fileName || img.file?.name,
+          widthIn: img.widthIn,
+          heightIn: img.heightIn,
+          quantity: img.quantity || 1,
+          src: img.url || img.previewUrl || img.src,
+          lockAspectRatio: true,
+        }));
+        if (sessionId) saveSessionData(sessionId, { images: serializableImages });
+        return updated;
+      });
+    } catch (e) {
+      console.error('Drop upload failed', e);
+    }
+  };
+
+  const onDragEnter = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounter.current += 1;
+    setIsDragging(true);
+  };
+  const onDragOver = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  const onDragLeave = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounter.current -= 1;
+    if (dragCounter.current <= 0) {
+      setIsDragging(false);
+      dragCounter.current = 0;
+    }
+  };
+  const onDrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    dragCounter.current = 0;
+    if (e.dataTransfer && e.dataTransfer.files) {
+      handleDropFiles(e.dataTransfer.files);
+    }
+  };
+
+  const dropzoneProps = {
+    onDragEnter,
+    onDragOver,
+    onDragLeave,
+    onDrop,
+    style: { position: 'relative' },
+  };
+
   return (
     <>
       {isMobile ? (
-                <div style={{
-          padding: 20, maxWidth: "65rem",
-          margin: '0 auto',
-          alignItems: 'center',
-          minHeight: "100vh",
-          overflowY: "auto",
-          justifyContent: 'center',
-        }}>
+        <div
+          {...dropzoneProps}
+          style={{
+            padding: 20, maxWidth: "65rem",
+            margin: '0 auto',
+            alignItems: 'center',
+            minHeight: "100vh",
+            overflowY: "auto",
+            justifyContent: 'center',
+            position: 'relative',
+          }}>
+          {isDragging && (
+            <div style={{
+              position: 'absolute', inset: 0, zIndex: 9999,
+              border: '2px dashed #94C940',
+              background: 'rgba(148, 201, 64, 0.08)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              pointerEvents: 'none',
+              borderRadius: 12,
+            }}>
+              <div style={{
+                padding: '1rem 1.25rem',
+                background: 'white',
+                borderRadius: 8,
+                boxShadow: '0 4px 16px rgba(0,0,0,0.15)',
+                fontFamily: 'Anek Latin',
+                fontWeight: 800,
+                color: '#5A6872'
+              }}>
+                Drop images to upload
+              </div>
+            </div>
+          )}
           {images.length === 0 ? (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '2rem', flex: 1 }}>
               <div style={{ display: 'flex', flexDirection: 'column', flex: 1, justifyContent: 'center', alignItems: 'center' }}>
@@ -256,31 +376,34 @@ function App() {
             </div>
           ) : (
             <div id="ImageSheetSection">
-              
               <ImageArranger
                 ref={arrangerRef}
                 images={images}
                 setImages={setImages}
-                onPreviewGenerated={({ previewImages, totalImages, totalCanvasArea, costPerInch, totalCost, pictures }) => {
+                onPreviewGenerated={({ previewImages, sheetDataUrls, sheetGroups, totalImages, totalCanvasArea, costPerInch, totalCost, pictures, previewMode }) => {
                   console.log('onPreviewGenerated received pictures:', pictures);
                   setPreviewImages(previewImages);
+                  setSheetDataUrls(sheetDataUrls || []);
+                  setSheetGroups(sheetGroups || []);
                   setTotalImages(totalImages);
                   setSquareInches(totalCanvasArea);
                   setTotalCost(totalCost);
                   setPictures(pictures);
+                  setPreviewMode(previewMode || 'full');
                 }}
               />
-              {previewImages.length > 0 && (
-                <>
-                  <ProceedToCheckout
-                    images={images}
-                    previewImages={previewImages}
-                    totalCanvasArea={squareInches}
-                    totalCost={totalCost}
-                    totalImages={totalImages}
-                    pictures={pictures}
-                  />
-                </>
+              {(Array.isArray(sheetDataUrls) && sheetDataUrls.length > 0) && (
+                <ProceedToCheckout
+                  images={images}
+                  previewImages={previewImages}
+                  sheetDataUrls={sheetDataUrls}
+                  sheetGroups={sheetGroups}
+                  totalCanvasArea={squareInches}
+                  totalCost={totalCost}
+                  totalImages={totalImages}
+                  pictures={pictures}
+                  previewMode={previewMode}
+                />
               )}
             </div>
           )}
@@ -291,14 +414,39 @@ function App() {
           />
         </div>
       ) : (
-        <div style={{
-          padding: 20, maxWidth: "65rem",
-          margin: '0 auto',
-          alignItems: 'center',
-          minHeight: "100vh",
-          overflowY: "auto",
-          justifyContent: 'center',
-        }}>
+        <div
+          {...dropzoneProps}
+          style={{
+            padding: 20, maxWidth: "65rem",
+            margin: '0 auto',
+            alignItems: 'center',
+            minHeight: "100vh",
+            overflowY: "auto",
+            justifyContent: 'center',
+            position: 'relative',
+          }}>
+          {isDragging && (
+            <div style={{
+              position: 'absolute', inset: 0, zIndex: 9999,
+              border: '2px dashed #94C940',
+              background: 'rgba(148, 201, 64, 0.08)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              pointerEvents: 'none',
+              borderRadius: 12,
+            }}>
+              <div style={{
+                padding: '1rem 1.25rem',
+                background: 'white',
+                borderRadius: 8,
+                boxShadow: '0 4px 16px rgba(0,0,0,0.15)',
+                fontFamily: 'Anek Latin',
+                fontWeight: 800,
+                color: '#5A6872'
+              }}>
+                Drop images to upload
+              </div>
+            </div>
+          )}
           {images.length === 0 ? (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '2rem', flex: 1 }}>
               <div style={{ display: 'flex', flexDirection: 'column', flex: 1, justifyContent: 'center', alignItems: 'center' }}>
@@ -316,7 +464,7 @@ function App() {
                         heightIn: img.heightIn,
                         quantity: img.quantity || 1,
                         src: img.url || img.previewUrl || img.src,
-                                lockAspectRatio: true
+                        lockAspectRatio: true
                       }));
                       saveSessionData(sessionId, { images: serializableImages });
                       return updated;
@@ -387,26 +535,30 @@ function App() {
                 ref={arrangerRef}
                 images={images}
                 setImages={setImages}
-                onPreviewGenerated={({ previewImages, totalImages, totalCanvasArea, costPerInch, totalCost, pictures }) => {
+                onPreviewGenerated={({ previewImages, sheetDataUrls, sheetGroups, totalImages, totalCanvasArea, costPerInch, totalCost, pictures, previewMode }) => {
                   console.log('onPreviewGenerated received pictures:', pictures);
                   setPreviewImages(previewImages);
+                  setSheetDataUrls(sheetDataUrls || []);
+                  setSheetGroups(sheetGroups || []);
                   setTotalImages(totalImages);
                   setSquareInches(totalCanvasArea);
                   setTotalCost(totalCost);
                   setPictures(pictures);
+                  setPreviewMode(previewMode || 'full');
                 }}
               />
-              {previewImages.length > 0 && (
-                <>
-                  <ProceedToCheckout
-                    images={images}
-                    previewImages={previewImages}
-                    totalCanvasArea={squareInches}
-                    totalCost={totalCost}
-                    totalImages={totalImages}
-                    pictures={pictures}
-                  />
-                </>
+              {(Array.isArray(sheetDataUrls) && sheetDataUrls.length > 0) && (
+                <ProceedToCheckout
+                  images={images}
+                  previewImages={previewImages}
+                  sheetDataUrls={sheetDataUrls}
+                  sheetGroups={sheetGroups}
+                  totalCanvasArea={squareInches}
+                  totalCost={totalCost}
+                  totalImages={totalImages}
+                  pictures={pictures}
+                  previewMode={previewMode}
+                />
               )}
             </div>
           )}

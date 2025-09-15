@@ -44,7 +44,8 @@ export default function OrderHistory({ userOrders }) {
   useEffect(() => {
     if (selectedOrder?.images?.length) {
       selectedOrder.images.forEach((img, i) => {
-        loadImageDimensions(img, i);
+        const src = typeof img === 'string' ? img : img?.url || '';
+        loadImageDimensions(src, i);
       });
     }
   }, [selectedOrder]);

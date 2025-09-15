@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import Banner from "../components/Banner/Banner";
 import SheetBuilder from "../components/Home/SheetBuilder";
-import { Navigate } from "react-router-dom";
+import { Navigate, Link } from "react-router-dom";
 import ArtButton from "../components/Home/ArtButton";
 import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
@@ -14,7 +14,7 @@ export default function HomePage() {
   const [showWhatsNew, setShowWhatsNew] = useState(false);
 
   useEffect(() => {
-    const hasSeen = localStorage.getItem("sodtf-whats-new-v1");
+    const hasSeen = localStorage.getItem("sodtf-whats-new-v2");
     if (!hasSeen) setShowWhatsNew(true);
   }, []);
 
@@ -46,7 +46,7 @@ export default function HomePage() {
           <div
             style={{
               backgroundColor: "#fff",
-              border: "33x solid #94C940",
+              border: "3px solid #94C940",
               padding: "2rem",
               paddingTop: 0,
               borderRadius: "12px",
@@ -69,7 +69,6 @@ export default function HomePage() {
             <div
               style={{
                 fontSize: "1.2rem",
-
                 marginBottom: "1rem",
               }}
             >
@@ -82,7 +81,8 @@ export default function HomePage() {
               >
                 <StarRounded style={{ marginRight: "0.5rem" }} />
                 <span>
-                  You can now drag and drop images onto the design portal!
+                  Introducing the <b>Image Gallery</b> — browse and manage your
+                  images all in one place.
                 </span>
               </div>
               <div
@@ -94,7 +94,8 @@ export default function HomePage() {
               >
                 <StarRounded style={{ marginRight: "0.5rem" }} />
                 <span>
-                  You can now go back to the sheet builder from checkout.
+                  <b>Folders</b> allow you to organize your designs and provide
+                  ease when reusing them.
                 </span>
               </div>
               <div
@@ -105,44 +106,78 @@ export default function HomePage() {
                 }}
               >
                 <StarRounded style={{ marginRight: "0.5rem" }} />
-                <span>Click on previews to enlarge them in a new viewer.</span>
-              </div>
-                            <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  marginBottom: "0.5rem",
-                }}
-              >
-                <StarRounded style={{ marginRight: "0.5rem" }} />
-                <span>New DTF image arranging logic.</span>
+                <span>DTF image spacing has been increased to 0.75".</span>
               </div>
               <div style={{ display: "flex", alignItems: "center" }}>
                 <StarRounded style={{ marginRight: "0.5rem" }} />
-                <span>And more improvements under the hood!</span>
+                <span>
+                  Plus: drag & drop images onto the portal to upload, and lots
+                  of under‑the‑hood tweaks.
+                </span>
               </div>
             </div>
 
-            <button
-              onClick={() => {
-                localStorage.setItem("sodtf-whats-new-v1", "true");
-                setShowWhatsNew(false);
-              }}
+            <div
               style={{
-                backgroundColor: "#94C940",
-                color: "white",
-                border: "none",
-                padding: "0.75rem 1.5rem",
-                fontSize: "1.2rem",
-                borderRadius: "8px",
-                cursor: "pointer",
-                fontFamily: "Anek Latin",
+                display: "flex",
+                justifyContent: "center",
+                alignItems: "center",
+                gap: "0.75rem",
+                marginTop: "0.5rem",
               }}
             >
-              Okay
-            </button>
-                        <div style={{ display: "flex", alignItems: "center", margin: '1rem', marginBottom: '-1rem', justifyContent: 'center' }}>
-              <span>Please forward any suggestions & bugs to <span style={{color: '#94C940'}}>cs@seeourdesigns.com</span>.</span>
+              <Link
+                to="/profile#image-gallery"
+                style={{ textDecoration: "none" }}
+              >
+                <button
+                  style={{
+                    backgroundColor: "#94C940",
+                    color: "white",
+                    border: "none",
+                    padding: "0.75rem 1.5rem",
+                    fontSize: "1.2rem",
+                    borderRadius: "8px",
+                    cursor: "pointer",
+                    fontFamily: "Anek Latin",
+                  }}
+                >
+                  Open Image Gallery
+                </button>
+              </Link>
+
+              <button
+                onClick={() => {
+                  localStorage.setItem("sodtf-whats-new-v2", "true");
+                  setShowWhatsNew(false);
+                }}
+                style={{
+                  backgroundColor: "#5A6872",
+                  color: "white",
+                  border: "none",
+                  padding: "0.75rem 1.5rem",
+                  fontSize: "1.2rem",
+                  borderRadius: "8px",
+                  cursor: "pointer",
+                  fontFamily: "Anek Latin",
+                }}
+              >
+                Okay
+              </button>
+            </div>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                margin: "1rem",
+                marginBottom: "-1rem",
+                justifyContent: "center",
+              }}
+            >
+              <span>
+                Please forward any suggestions & bugs to{" "}
+                <span style={{ color: "#94C940" }}>cs@seeourdesigns.com</span>.
+              </span>
             </div>
           </div>
         </div>
@@ -290,6 +325,7 @@ export default function HomePage() {
               </p>
             </div>
           </div>
+
           <div className="designAd">
             <p style={{ fontFamily: "Anek Latin", fontSize: "1.25rem" }}>
               Try out our Design Portal below!
@@ -571,6 +607,7 @@ export default function HomePage() {
               </p>
             </div>
           </div>
+
           <div className="designAd">
             <p style={{ fontFamily: "Anek Latin" }}>
               Try out our Design Portal below!

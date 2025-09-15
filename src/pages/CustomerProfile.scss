@@ -1,0 +1,119 @@
+:root {
+  --ao-bg: #f8fafc; /* slate-50 */
+  --ao-panel: #ffffff; /* white */
+  --ao-border: #e5e7eb; /* gray-200 */
+  --ao-text: #0f172a; /* slate-900 */
+  --ao-subtext: #475569; /* slate-600 */
+  --ao-subsub: #64748b; /* slate-500 */
+  --ao-accent: #94c940; /* SOD lime */
+}
+
+/* layout */
+.admin-container {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  min-height: 100vh;
+  background: var(--ao-bg);
+}
+
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  background: var(--ao-panel);
+  border-right: 1px solid var(--ao-border);
+  padding: 20px 12px;
+}
+
+.nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nav-item {
+  appearance: none;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #334155; /* slate-700 */
+  font-weight: 600;
+  padding: 10px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-size: small;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
+
+  span {
+    margin-right: 8px;
+    margin-left: 0;
+  }
+}
+.nav-item:hover {
+  background: #f1f5f9;
+}
+.nav-item.active {
+  background: #eef7e6;
+  color: var(--ao-text);
+  border-left: 3px solid var(--ao-accent);
+}
+
+.main-content {
+  background: var(--ao-panel);
+  padding: 24px;
+}
+
+/* simple spinner */
+.spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid #e5e7eb;
+  border-top-color: var(--ao-accent);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Optional card styling for parity with admin */
+.ao-card {
+  background: var(--ao-panel);
+  border: 1px solid var(--ao-border);
+  border-radius: 14px;
+  box-shadow: 0 8px 20px rgba(2, 6, 23, 0.06);
+  padding: 16px;
+  color: var(--ao-text);
+}
+.ao-card__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.ao-card__title {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+/* Larger nav icons (same as AdminOrders) */
+.nav-icon {
+  width: 15px;
+  height: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.nav-icon svg {
+  width: 15px;
+  height: 15px;
+}
