@@ -312,7 +312,6 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
           {['All', 'Unfulfilled', 'Unpaid', 'Open', 'Closed'].map((t) => (
             <button key={t} className={`op-tab ${tab === t ? 'is-active' : ''}`} onClick={() => setTab(t)}>{t}</button>
           ))}
-          <button className="op-tab op-tab--add">+ Add</button>
         </div>
 
         <div className="op-toolbar">

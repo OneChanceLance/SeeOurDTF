@@ -13,8 +13,19 @@ import { db } from "../../firebase";
 import { EmailOutlined, PhoneOutlined } from "@mui/icons-material";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import { getAuth } from "firebase/auth";
-import { getStorage, ref, uploadBytes, getDownloadURL, getMetadata } from "firebase/storage";
+import {
+  getStorage,
+  ref,
+  uploadBytes,
+  getDownloadURL,
+  getMetadata,
+  uploadString,
+  deleteObject,
+} from "firebase/storage";
 import { roundMoney, roundSize } from "../../utils/money";
+import { MaxRectsPacker } from "maxrects-packer";
+import { DPI, SHEET_WIDTH_IN, SHEET_HEIGHT_IN } from "../../config/dtfConfig";
+import { changeDpiDataUrl } from "changedpi";
 
 export default function OrderDetails({
   selectedOrder,
@@ -28,6 +39,9 @@ export default function OrderDetails({
   const [enlargedImage, setEnlargedImage] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [isCreatingInvoice, setIsCreatingInvoice] = useState(false);
+  const [isBuildingSheets, setIsBuildingSheets] = useState(false);
+  const [buildUploadedCount, setBuildUploadedCount] = useState(0);
+  const [buildUploadTotal, setBuildUploadTotal] = useState(0);
   const [statusOpen, setStatusOpen] = useState(false);
   const [internalNotes, setInternalNotes] = useState(
     Array.isArray(selectedOrder?.internalNotes)
@@ -42,7 +56,9 @@ export default function OrderDetails({
   );
 
   useEffect(() => {
-    setLocalPictures(Array.isArray(selectedOrder?.pictures) ? selectedOrder.pictures : []);
+    setLocalPictures(
+      Array.isArray(selectedOrder?.pictures) ? selectedOrder.pictures : []
+    );
   }, [selectedOrder?.id]);
 
   // Prefer server-provided sheetGroups when available; otherwise, fall back to images
@@ -80,6 +96,16 @@ export default function OrderDetails({
         : []
     );
   }, [selectedOrder?.internalNotes]);
+
+  // Close preview with Escape
+  useEffect(() => {
+    if (!enlargedImage) return;
+    const onKey = (e) => {
+      if (e.key === "Escape") setEnlargedImage(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [enlargedImage]);
 
   const handleAddInternalNote = async () => {
     const text = newNote.trim();
@@ -122,6 +148,208 @@ export default function OrderDetails({
       alert("Couldn't save note. Check console.");
     }
   };
+
+  // ---- Build sheets from order's pictures (admin action) ----
+  async function buildSheetsFromPictures(picturesList = []) {
+    // Preload images
+    await Promise.all(
+      (picturesList || []).map((pic) => {
+        if (pic && pic.__imageEl) return Promise.resolve();
+        return new Promise((resolve) => {
+          const el = new window.Image();
+          el.crossOrigin = "anonymous";
+          el.onload = () => {
+            pic.__imageEl = el;
+            resolve();
+          };
+          el.onerror = () => {
+            console.warn(
+              "OrderDetails: failed to load picture for sheet build",
+              pic?.name || pic
+            );
+            resolve();
+          };
+          el.src = pic.file || pic.url || pic.src;
+        });
+      })
+    );
+
+    const PAGE_WIDTH = SHEET_WIDTH_IN * DPI;
+    const PAGE_HEIGHT = SHEET_HEIGHT_IN * DPI;
+    const GAP = 225;
+    const MARGIN_PX = Math.round(1 * DPI); // 1-inch margins on all sides
+
+    // Expand by quantity
+    const instances = [];
+    (picturesList || []).forEach((img) => {
+      const q = Math.max(1, Number(img.quantity) || 1);
+      for (let i = 0; i < q; i++) instances.push(img);
+    });
+
+    // Pack
+    const rects = instances.map((p, i) => ({
+      width: Math.round((Number(p.widthIn) || 0) * DPI),
+      height: Math.round((Number(p.heightIn) || 0) * DPI),
+      data: { idx: i },
+    }));
+    const packer = new MaxRectsPacker(
+      Math.max(1, PAGE_WIDTH - 2 * MARGIN_PX),
+      Math.max(1, PAGE_HEIGHT - 2 * MARGIN_PX),
+      GAP,
+      {
+        smart: true,
+        pot: false,
+        allowRotation: true,
+      }
+    );
+    packer.addArray(rects);
+
+    // Draw sheets to canvases and trim to content height
+    const dataUrls = [];
+    for (const bin of packer.bins) {
+      const c = document.createElement("canvas");
+      c.width = PAGE_WIDTH;
+      c.height = PAGE_HEIGHT;
+      const x = c.getContext("2d");
+      for (const r of bin.rects) {
+        const p = instances[r.data.idx];
+        const el = p && p.__imageEl;
+        if (!el) continue;
+        const w = r.width,
+          h = r.height;
+        if (r.rot) {
+          x.save();
+          x.translate(r.x + MARGIN_PX + h, r.y + MARGIN_PX);
+          x.rotate(Math.PI / 2);
+          x.drawImage(el, 0, 0, w, h);
+          x.restore();
+        } else {
+          x.drawImage(el, r.x + MARGIN_PX, r.y + MARGIN_PX, w, h);
+        }
+      }
+      const contentMaxY = bin.rects.reduce((m, r) => Math.max(m, r.y + r.height), 0);
+      const maxY = Math.min(PAGE_HEIGHT, MARGIN_PX + contentMaxY + MARGIN_PX);
+      const trimmed = document.createElement("canvas");
+      trimmed.width = c.width;
+      trimmed.height = Math.max(1, maxY);
+      trimmed
+        .getContext("2d")
+        .drawImage(
+          c,
+          0,
+          0,
+          c.width,
+          trimmed.height,
+          0,
+          0,
+          c.width,
+          trimmed.height
+        );
+      try {
+        dataUrls.push(trimmed.toDataURL("image/png"));
+      } catch (e) {
+        console.warn("OrderDetails: toDataURL failed for a sheet", e);
+      }
+    }
+    return dataUrls;
+  }
+
+  async function handleBuildSheets() {
+    try {
+      const pics = Array.isArray(localPictures) ? localPictures : [];
+      if (!pics.length) {
+        alert("This order has no pictures to build sheets from.");
+        return;
+      }
+      setIsBuildingSheets(true);
+      setBuildUploadedCount(0);
+      setBuildUploadTotal(0);
+
+      // 1) Build sheets headlessly
+      const dataUrls = await buildSheetsFromPictures(pics);
+      if (!dataUrls.length) {
+        alert("No sheets were generated (check picture sizes).");
+        setIsBuildingSheets(false);
+        return;
+      }
+
+      // 2) If existing sheets are present, delete old sheet files first (replace links)
+      try {
+        const storage = getStorage();
+        const toDelete = new Set();
+        if (Array.isArray(selectedOrder?.images)) {
+          selectedOrder.images.forEach((it) => {
+            const u = typeof it === 'string' ? it : it?.url;
+            if (u) toDelete.add(u);
+          });
+        }
+        if (Array.isArray(selectedOrder?.sheetGroups)) {
+          selectedOrder.sheetGroups.forEach((g) => {
+            const u = typeof g === 'string' ? g : g?.url;
+            if (u) toDelete.add(u);
+          });
+        }
+        if (toDelete.size) {
+          await Promise.all(
+            Array.from(toDelete).map(async (u) => {
+              try {
+                const r = ref(storage, u);
+                await deleteObject(r);
+              } catch (e) {
+                console.warn('Delete old sheet failed:', u, e?.message || e);
+              }
+            })
+          );
+        }
+      } catch (e) {
+        console.warn('Cleanup old sheets failed:', e);
+      }
+
+      // 3) Upload each sheet to Firebase Storage (convert to 300 DPI)
+      const storage = getStorage();
+      const userId = String(selectedOrder?.customerId || "anonymous");
+      const orderIdSafe = String(selectedOrder?.id || "order");
+      setBuildUploadTotal(dataUrls.length);
+      const uploadTasks = dataUrls.map(async (dataUrl, i) => {
+        let dpiUrl = dataUrl;
+        try {
+          dpiUrl = await changeDpiDataUrl(dataUrl, 300);
+        } catch (e) {
+          dpiUrl = dataUrl;
+        }
+        const path = `orders/${userId}/${orderIdSafe}/${Date.now()}_${i}.png`;
+        const sref = ref(storage, path);
+        await uploadString(sref, dpiUrl, "data_url");
+        const url = await getDownloadURL(sref);
+        setBuildUploadedCount((c) => c + 1);
+        return url;
+      });
+      const uploadedUrls = (await Promise.all(uploadTasks)).filter(Boolean);
+
+      // 4) Group identical URLs by quantity
+      const counts = new Map();
+      uploadedUrls.forEach((u) => counts.set(u, (counts.get(u) || 0) + 1));
+      const groups = Array.from(counts.entries()).map(([url, count]) => ({
+        url,
+        count,
+      }));
+
+      // 5) Attach to order document (replace old links)
+      const orderRef = doc(db, "orders", selectedOrder.id);
+      await updateDoc(orderRef, {
+        images: uploadedUrls.map((u) => ({ url: u })),
+        sheetGroups: groups,
+        lastSheetsBuiltAt: serverTimestamp(),
+      });
+
+      alert(`Built ${uploadedUrls.length} sheet(s) and attached to order.`);
+    } catch (e) {
+      console.error("Build sheets failed:", e);
+      alert("Failed to build sheets. See console for details.");
+    } finally {
+      setIsBuildingSheets(false);
+    }
+  }
 
   // --- helpers ---
   const toDateSafe = (ts) => {
@@ -219,7 +447,10 @@ export default function OrderDetails({
   }, [canvasEntries]);
 
   useEffect(() => {
-    if (!Array.isArray(localPictures) || localPictures.length === 0) { setPictureSizes([]); return; }
+    if (!Array.isArray(localPictures) || localPictures.length === 0) {
+      setPictureSizes([]);
+      return;
+    }
     const loadPicSizes = async () => {
       const sizes = await Promise.all(
         localPictures.map(
@@ -255,21 +486,30 @@ export default function OrderDetails({
     new Promise((resolve) => {
       try {
         const img = new window.Image();
-        img.crossOrigin = 'anonymous';
+        img.crossOrigin = "anonymous";
         img.onload = () => resolve({ w: img.width || 0, h: img.height || 0 });
         img.onerror = () => resolve({ w: 0, h: 0 });
         img.src = src;
-      } catch (_) { resolve({ w: 0, h: 0 }); }
+      } catch (_) {
+        resolve({ w: 0, h: 0 });
+      }
     });
 
   const sanitizeName = (name, fallback = "image.png") => {
-    try { return (name || fallback).replace(/\s+/g, '_'); } catch (_) { return fallback; }
+    try {
+      return (name || fallback).replace(/\s+/g, "_");
+    } catch (_) {
+      return fallback;
+    }
   };
 
   const handleAttachViaUrl = async () => {
-    const url = String(newUrl || '').trim();
+    const url = String(newUrl || "").trim();
     const qty = Math.max(1, parseInt(newUrlQty || 1, 10));
-    if (!url) { alert('Please enter a Firebase URL'); return; }
+    if (!url) {
+      alert("Please enter a Firebase URL");
+      return;
+    }
     setIsAttaching(true);
     try {
       const { w, h } = await loadImgDims(url);
@@ -281,22 +521,24 @@ export default function OrderDetails({
           const storage = getStorage();
           const r = ref(storage, url);
           const md = await getMetadata(r);
-          name = md?.name || md?.fullPath?.split('/').pop() || '';
+          name = md?.name || md?.fullPath?.split("/").pop() || "";
         } catch (e) {
           // Fallback: derive from URL path
-          name = sanitizeName(url.split('?')[0].split('/').pop() || 'image');
+          name = sanitizeName(url.split("?")[0].split("/").pop() || "image");
         }
       }
 
       const picture = { file: url, name, widthIn, heightIn, quantity: qty };
-      await updateDoc(doc(db, 'orders', selectedOrder.id), {
+      await updateDoc(doc(db, "orders", selectedOrder.id), {
         pictures: arrayUnion(picture),
       });
       setLocalPictures((prev) => [...prev, picture]);
-      setNewUrl(''); setNewUrlName(''); setNewUrlQty(1);
+      setNewUrl("");
+      setNewUrlName("");
+      setNewUrlQty(1);
     } catch (err) {
-      console.error('❌ Failed to attach via URL:', err);
-      alert('Failed to attach picture via URL.');
+      console.error("❌ Failed to attach via URL:", err);
+      alert("Failed to attach picture via URL.");
     } finally {
       setIsAttaching(false);
     }
@@ -305,7 +547,10 @@ export default function OrderDetails({
   const handleAttachViaUpload = async () => {
     const file = uploadFile;
     const qty = Math.max(1, parseInt(uploadQty || 1, 10));
-    if (!file) { alert('Please choose an image file'); return; }
+    if (!file) {
+      alert("Please choose an image file");
+      return;
+    }
     setIsAttaching(true);
     try {
       const objectUrl = URL.createObjectURL(file);
@@ -315,22 +560,30 @@ export default function OrderDetails({
       const heightIn = Number((h / 300).toFixed(2));
 
       const storage = getStorage();
-      const uid = selectedOrder?.customerId || 'unknown';
-      const safeName = sanitizeName(uploadName || file.name || 'image.png');
+      const uid = selectedOrder?.customerId || "unknown";
+      const safeName = sanitizeName(uploadName || file.name || "image.png");
       const path = `pictures/${uid}/${Date.now()}_${safeName}`;
       const storageRef = ref(storage, path);
       await uploadBytes(storageRef, file);
       const url = await getDownloadURL(storageRef);
 
-      const picture = { file: url, name: safeName, widthIn, heightIn, quantity: qty };
-      await updateDoc(doc(db, 'orders', selectedOrder.id), {
+      const picture = {
+        file: url,
+        name: safeName,
+        widthIn,
+        heightIn,
+        quantity: qty,
+      };
+      await updateDoc(doc(db, "orders", selectedOrder.id), {
         pictures: arrayUnion(picture),
       });
       setLocalPictures((prev) => [...prev, picture]);
-      setUploadFile(null); setUploadName(''); setUploadQty(1);
+      setUploadFile(null);
+      setUploadName("");
+      setUploadQty(1);
     } catch (err) {
-      console.error('❌ Failed to upload & attach:', err);
-      alert('Failed to upload and attach picture.');
+      console.error("❌ Failed to upload & attach:", err);
+      alert("Failed to upload and attach picture.");
     } finally {
       setIsAttaching(false);
     }
@@ -588,6 +841,18 @@ export default function OrderDetails({
           <section className="od-card">
             <div className="od-card__header">
               <div className="od-card__title">Order Items</div>
+              <div>
+                <button
+                  className="op-btn op-btn--primary"
+                  onClick={handleBuildSheets}
+                  disabled={isBuildingSheets}
+                  title="Build arranged sheets from pictures and attach to order"
+                >
+                  {isBuildingSheets
+                    ? `Building… (${buildUploadedCount}/${buildUploadTotal})`
+                    : "Build Sheets"}
+                </button>
+              </div>
             </div>
 
             {/* Thumbs */}
@@ -701,17 +966,25 @@ export default function OrderDetails({
                 <span>Add method</span>
                 <div>
                   <label style={{ marginRight: 12 }}>
-                    <input type="radio" checked={addMode === 'url'} onChange={() => setAddMode('url')} />
-                    {' '}Attach by Firebase URL
+                    <input
+                      type="radio"
+                      checked={addMode === "url"}
+                      onChange={() => setAddMode("url")}
+                    />{" "}
+                    Attach by Firebase URL
                   </label>
                   <label>
-                    <input type="radio" checked={addMode === 'upload'} onChange={() => setAddMode('upload')} />
-                    {' '}Upload file to Firebase
+                    <input
+                      type="radio"
+                      checked={addMode === "upload"}
+                      onChange={() => setAddMode("upload")}
+                    />{" "}
+                    Upload file to Firebase
                   </label>
                 </div>
               </div>
 
-              {addMode === 'url' ? (
+              {addMode === "url" ? (
                 <>
                   <div className="od-row">
                     <span>Firebase URL</span>
@@ -720,7 +993,7 @@ export default function OrderDetails({
                       value={newUrl}
                       onChange={(e) => setNewUrl(e.target.value)}
                       placeholder="https://firebasestorage.googleapis.com/..."
-                      style={{ width: '100%' }}
+                      style={{ width: "100%" }}
                     />
                   </div>
                   <div className="od-row">
@@ -743,8 +1016,12 @@ export default function OrderDetails({
                     />
                   </div>
                   <div className="od-actions od-actions--row">
-                    <button className="op-btn op-btn--primary" onClick={handleAttachViaUrl} disabled={isAttaching}>
-                      {isAttaching ? 'Attaching…' : 'Attach picture'}
+                    <button
+                      className="op-btn op-btn--primary"
+                      onClick={handleAttachViaUrl}
+                      disabled={isAttaching}
+                    >
+                      {isAttaching ? "Attaching…" : "Attach picture"}
                     </button>
                   </div>
                 </>
@@ -752,7 +1029,13 @@ export default function OrderDetails({
                 <>
                   <div className="od-row">
                     <span>Image file</span>
-                    <input type="file" accept="image/*" onChange={(e) => setUploadFile(e.target.files?.[0] || null)} />
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) =>
+                        setUploadFile(e.target.files?.[0] || null)
+                      }
+                    />
                   </div>
                   <div className="od-row">
                     <span>Name</span>
@@ -774,8 +1057,12 @@ export default function OrderDetails({
                     />
                   </div>
                   <div className="od-actions od-actions--row">
-                    <button className="op-btn op-btn--primary" onClick={handleAttachViaUpload} disabled={isAttaching}>
-                      {isAttaching ? 'Uploading…' : 'Upload & attach'}
+                    <button
+                      className="op-btn op-btn--primary"
+                      onClick={handleAttachViaUpload}
+                      disabled={isAttaching}
+                    >
+                      {isAttaching ? "Uploading…" : "Upload & attach"}
                     </button>
                   </div>
                 </>
@@ -955,11 +1242,81 @@ export default function OrderDetails({
         </aside>
       </div>
 
-      {/* Modal */}
+      {/* Preview Overlay (contained, scaled for easier viewing) */}
       {enlargedImage && (
-        <div className="op-modal" onClick={() => setEnlargedImage(null)}>
-          <div className="op-modal__content">
-            <img src={enlargedImage} alt="Preview" />
+        <div
+          className="op-modal"
+          onClick={() => setEnlargedImage(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            width: "100vw",
+            height: "100vh",
+            backgroundColor: "rgba(0,0,0,0.75)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 4000,
+            padding: 12,
+          }}
+        >
+          <div
+            className="op-modal__content"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: "#fff",
+              borderRadius: 12,
+              boxShadow: "0 18px 60px rgba(0,0,0,0.45)",
+              padding: 12,
+              maxWidth: "90vw",
+              maxHeight: "90vh",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              position: "relative",
+              overflow: "auto",
+            }}
+          >
+            {/* close */}
+            <button
+              onClick={() => setEnlargedImage(null)}
+              aria-label="Close preview"
+              style={{
+                position: "absolute",
+                top: 8,
+                right: 8,
+                border: "none",
+                background: "rgba(0,0,0,0.6)",
+                color: "#fff",
+                borderRadius: 8,
+                padding: "6px 10px",
+                cursor: "pointer",
+              }}
+            >
+              Close ✕
+            </button>
+            <img
+              src={enlargedImage}
+              alt="Preview"
+              style={{
+                display: "block",
+                maxWidth: "85vw",
+                maxHeight: "80vh",
+                width: "auto",
+                height: "auto",
+                objectFit: "contain",
+                backgroundColor: "#ababab",
+                backgroundImage:
+                  "linear-gradient(45deg, #ccc 25%, transparent 25%),\
+                   linear-gradient(-45deg, #ccc 25%, transparent 25%),\
+                   linear-gradient(45deg, transparent 75%, #ccc 75%),\
+                   linear-gradient(-45deg, transparent 75%, #ccc 75%)",
+                backgroundSize: "20px 20px",
+                backgroundPosition: "0 0, 0 10px, 10px -10px, -10px 0px",
+                border: "4px solid #fff",
+                borderRadius: 8,
+              }}
+            />
           </div>
         </div>
       )}

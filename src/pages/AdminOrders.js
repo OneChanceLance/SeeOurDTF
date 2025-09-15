@@ -102,11 +102,159 @@ const IconInvoices = ({ active }) => (
   </svg>
 );
 
+// --- Simple inline SVG line chart (no external deps) ---
+
+function MiniSpark({ data = [], color = '#94c940', width = 120, height = 48, padding = 6 }) {
+  const W = width, H = height, P = padding;
+  const n = data.length || 0;
+  const max = Math.max(1, ...data);
+  const min = 0;
+  const dx = n > 1 ? (W - 2 * P) / (n - 1) : 0;
+  const sx = (i) => P + i * dx;
+  const sy = (v) => {
+    const t = (v - min) / (max - min);
+    return H - P - t * (H - 2 * P);
+  };
+  const path = data.reduce((acc, v, i) => acc + (i ? ' L ' : 'M ') + sx(i) + ',' + sy(v), '');
+  const area = data.length ? `${path} L ${sx(n - 1)},${H - P} L ${sx(0)},${H - P} Z` : '';
+  const baselineY = H - P - (H - 2 * P) * 0.18; // dashed near bottom like screenshot
+  return (
+    <svg className="ao-spark" viewBox={`0 0 ${W} ${H}`} style={{ '--spark': color }}>
+      <path d={`M ${P},${baselineY} H ${W - P}`} className="ao-spark__baseline" />
+
+      <path d={path} className="ao-spark__glow" />
+      <path d={path} className="ao-spark__line" />
+
+    </svg>
+  );
+}
+
+function StatCard({ title, value, deltaPct, trend = 'flat', series = [], color = '#94c940' }) {
+  const DirIcon = () => <Arrow dir={trend} />;
+  const pctTxt = Number.isFinite(deltaPct) ? `${(Math.round(deltaPct * 10) / 10).toFixed(1)}%` : '—';
+  const trendCls = trend === 'up' ? 'up' : trend === 'down' ? 'down' : '';
+  return (
+    <div className="ao-statcard">
+      <div>
+        <div className="ao-statcard__title">{title}</div>
+        <div className="ao-statcard__valueWrap">
+          <div className="ao-statcard__value">{value}</div>
+          <div className="ao-statcard__sep">-</div>
+        </div>
+        <div className="ao-statcard__delta"><span className={trendCls}><DirIcon /></span> {pctTxt} last week</div>
+      </div>
+      <MiniSpark data={series} color={color} />
+    </div>
+  );
+}
+function LineChart({ data = [], width = 600, height = 120, padding = 8, showDots = true }) {
+  const W = width, H = height, P = padding;
+  const n = data.length || 0;
+  const max = Math.max(1, ...data);
+  const min = 0; // start at 0 for counts
+  const dx = n > 1 ? (W - 2 * P) / (n - 1) : 0;
+  const scaleX = (i) => P + i * dx;
+  const scaleY = (v) => {
+    const t = (v - min) / (max - min);
+    return H - P - t * (H - 2 * P);
+  };
+
+  const path = data.reduce((acc, v, i) => {
+    const x = scaleX(i);
+    const y = scaleY(v);
+    return acc + (i === 0 ? `M ${x},${y}` : ` L ${x},${y}`);
+  }, '');
+
+  // simple under-area for a nicer look
+  const area = data.length
+    ? `${path} L ${scaleX(n - 1)},${H - P} L ${scaleX(0)},${H - P} Z`
+    : '';
+
+  return (
+    <svg className="ao-linechart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Orders trend">
+      <defs>
+        {/* soft green glow for line */}
+        <filter id="ao-glow" x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur in="SourceGraphic" stdDeviation="3" result="blur" />
+          <feMerge>
+            <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+
+      </defs>
+      <path d={area} className="ao-linechart__area" />
+      {/* blurred/stroked path for glow underlay */}
+      <path d={path} className="ao-linechart__glow" filter="url(#ao-glow)" />
+      {/* crisp line on top */}
+      <path d={path} className="ao-linechart__path" />
+      {showDots && data.map((v, i) => {
+        const x = scaleX(i);
+        const y = scaleY(v);
+        return (
+          <g key={i}>
+            {/* soft glow halo */}
+            <circle className="ao-linechart__dotGlow" cx={x} cy={y} r={5} filter="url(#ao-dot-glow)" />
+            {/* crisp dot on top */}
+            <circle className="ao-linechart__dot" cx={x} cy={y} />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function Arrow({ dir = 'up' }) {
+  const rot = dir === 'down' ? 'rotate(180 6 6)' : dir === 'flat' ? 'rotate(90 6 6)' : '';
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
+      <g transform={rot}>
+        <path d="M6 2 L10 7 H7 V10 H5 V7 H2 Z" fill="currentColor" />
+      </g>
+    </svg>
+  );
+}
+
+function TrendCard({ title, value, deltaPct, trend = 'flat' }) {
+  const cls = trend === 'up' ? 'ao-trend-delta--up' : trend === 'down' ? 'ao-trend-delta--down' : 'ao-trend-delta--flat';
+  const fmt = (n) => (Number.isFinite(n) ? `${n > 0 ? '+' : ''}${(Math.round(n * 10) / 10).toFixed(1)}%` : '—');
+  return (
+    <div className="ao-trend-card">
+      <div className="ao-trend-card__title">{title}</div>
+      <div style={{ display: 'flex', flexDirection: 'row', gap: '1rem' }}>
+        <div className="ao-trend-card__value">{value}</div>
+        <div className={`ao-trend-card__delta ${cls}`}>
+          <Arrow dir={trend} /> {fmt(deltaPct)}
+        </div>
+      </div>
+
+    </div>
+  );
+}
+
 function DashboardHome() {
   const [orders, setOrders] = React.useState([]);
   const [artOrders, setArtOrders] = React.useState([]);
   const [artUserDetails, setArtUserDetails] = React.useState({});
   const [userDetails, setUserDetails] = React.useState({});
+  const [trend, setTrend] = React.useState({
+    weeklySeries: [],
+    dailySeries: [],
+    weeklyRevSeries: [],
+    dailyRevSeries: [],
+    weeklyRevSeries: [],
+    dailyRevSeries: [],
+    dailyItemsSeries: [],
+    dailyCompletedSeries: [],
+    dailyReturnSeries: [],
+    metrics: { thisWeek: 0, lastWeek: 0, avgWeek4: 0, avgDay7: 0, weekDeltaPct: 0 },
+    metricsRev: { thisWeek: 0, lastWeek: 0, avgWeek4: 0, avgDay7: 0, weekDeltaPct: 0 },
+    extra: {
+      items7: 0, itemsPrev7: 0, itemsDeltaPct: 0,
+      completed7: 0, completedPrev7: 0, completedDeltaPct: 0,
+      returns7: 0, returnsPrev7: 0, returnsDeltaPct: 0,
+    }
+  });
 
   React.useEffect(() => {
     const q = query(collection(db, "orders"), orderBy("createdAt", "desc"), limit(4));
@@ -233,6 +381,164 @@ function DashboardHome() {
     return null;
   };
 
+  const fmtMoney = (n) => (Number(n) || 0).toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  const getOrderTotal = (o) => {
+    const v = o?.total ?? o?.totalAmount ?? o?.amount ?? o?.price ?? o?.payment?.total ?? 0;
+    const num = typeof v === 'number' ? v : parseFloat(v);
+    return Number.isFinite(num) ? num : 0;
+  };
+  const getItemCount = (o) => Array.isArray(o?.items) ? o.items.length : Array.isArray(o?.images) ? o.images.length : 0;
+  const isCompleted = (o) => String(o?.status || '').toLowerCase() === 'completed';
+  const isReturn = (o) => {
+    const s = String(o?.status || '').toLowerCase();
+    return s.includes('return') || s.includes('refund') || s.includes('cancel');
+  };
+
+  // --- Trend helpers ---
+  const startOfDay = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+  const startOfWeek = (d) => { const x = startOfDay(d); const day = x.getDay(); x.setDate(x.getDate() - day); return x; }; // Sunday-start weeks
+
+  const buildDailySeries = (orders, days = 30) => {
+    const today = startOfDay(new Date());
+    const keys = Array.from({ length: days }).map((_, i) => {
+      const d = new Date(today); d.setDate(d.getDate() - (days - 1 - i));
+      return d.toISOString().slice(0, 10);
+    });
+    const map = Object.create(null);
+    for (const o of orders) {
+      const d = toDateSafe(o.createdAt);
+      if (!d) continue;
+      const k = startOfDay(d).toISOString().slice(0, 10);
+      map[k] = (map[k] || 0) + 1;
+    }
+    return keys.map(k => map[k] || 0);
+  };
+
+  const buildWeeklySeries = (orders, weeks = 8) => {
+    const end = startOfWeek(new Date());
+    const starts = Array.from({ length: weeks }).map((_, i) => {
+      const d = new Date(end); d.setDate(d.getDate() - (weeks - 1 - i) * 7); return d;
+    });
+    const counts = starts.map(() => 0);
+
+    for (const o of orders) {
+      const d = toDateSafe(o.createdAt);
+      if (!d) continue;
+      const t = +startOfDay(d);
+      for (let i = 0; i < starts.length; i++) {
+        const s = +starts[i];
+        const e = s + 7 * 24 * 60 * 60 * 1000;
+        if (t >= s && t < e) { counts[i] += 1; break; }
+      }
+    }
+    return counts;
+  };
+
+  const buildDailySeriesSum = (orders, days = 30, valueFn = getOrderTotal) => {
+    const today = startOfDay(new Date());
+    const keys = Array.from({ length: days }).map((_, i) => {
+      const d = new Date(today); d.setDate(d.getDate() - (days - 1 - i));
+      return d.toISOString().slice(0, 10);
+    });
+    const map = Object.create(null);
+    for (const o of orders) {
+      const d = toDateSafe(o.createdAt);
+      if (!d) continue;
+      const k = startOfDay(d).toISOString().slice(0, 10);
+      map[k] = (map[k] || 0) + (valueFn(o) || 0);
+    }
+    return keys.map(k => map[k] || 0);
+  };
+
+  const buildWeeklySeriesSum = (orders, weeks = 8, valueFn = getOrderTotal) => {
+    const end = startOfWeek(new Date());
+    const starts = Array.from({ length: weeks }).map((_, i) => {
+      const d = new Date(end); d.setDate(d.getDate() - (weeks - 1 - i) * 7); return d;
+    });
+    const sums = starts.map(() => 0);
+    for (const o of orders) {
+      const d = toDateSafe(o.createdAt);
+      if (!d) continue;
+      const t = +startOfDay(d);
+      for (let i = 0; i < starts.length; i++) {
+        const s = +starts[i];
+        const e = s + 7 * 24 * 60 * 60 * 1000;
+        if (t >= s && t < e) { sums[i] += (valueFn(o) || 0); break; }
+      }
+    }
+    return sums;
+  };
+
+  const avg = (arr) => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0;
+  const pct = (curr, prev) => {
+    if (!Number.isFinite(prev) || prev === 0) return curr > 0 ? 100 : 0;
+    return ((curr - prev) / prev) * 100;
+  };
+  // Subscribe to recent orders for order trends (8w/30d rolling)
+  React.useEffect(() => {
+    const since = new Date();
+    since.setDate(since.getDate() - 90);
+    const q = query(collection(db, "orders"), orderBy("createdAt", "desc"), limit(500));
+    const unsub = onSnapshot(q, (snapshot) => {
+      const rows = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+      const filtered = rows.filter(o => {
+        const d = toDateSafe(o.createdAt);
+        return d && d >= since;
+      });
+      const daily = buildDailySeries(filtered, 30);
+      const weekly = buildWeeklySeries(filtered, 8);
+      const sum = (arr) => arr.reduce((a, b) => a + b, 0);
+      const this7 = sum(daily.slice(-7));
+      const prev7 = sum(daily.slice(-14, -7));
+      const weekDeltaPct = pct(this7, prev7);
+      const avgWeek4 = avg(weekly.slice(-4));
+      const avgDay7 = avg(daily.slice(-7));
+
+      // revenue
+      const dailyRev = buildDailySeriesSum(filtered, 30);
+      const weeklyRev = buildWeeklySeriesSum(filtered, 8);
+      const this7Rev = sum(dailyRev.slice(-7));
+      const prev7Rev = sum(dailyRev.slice(-14, -7));
+      const weekRevDeltaPct = pct(this7Rev, prev7Rev);
+      const avgWeek4Rev = avg(weeklyRev.slice(-4));
+      const avgDay7Rev = avg(dailyRev.slice(-7));
+
+      // items
+      const dailyItems = buildDailySeriesSum(filtered, 30, getItemCount);
+      const items7 = sum(dailyItems.slice(-7));
+      const itemsPrev7 = sum(dailyItems.slice(-14, -7));
+      const itemsDeltaPct = pct(items7, itemsPrev7);
+
+      // completed orders
+      const completed = filtered.filter(isCompleted);
+      const dailyCompleted = buildDailySeries(completed, 30);
+      const completed7 = sum(dailyCompleted.slice(-7));
+      const completedPrev7 = sum(dailyCompleted.slice(-14, -7));
+      const completedDeltaPct = pct(completed7, completedPrev7);
+
+      // returns / cancelled (approx.)
+      const returned = filtered.filter(isReturn);
+      const dailyReturn = buildDailySeries(returned, 30);
+      const returns7 = sum(dailyReturn.slice(-7));
+      const returnsPrev7 = sum(dailyReturn.slice(-14, -7));
+      const returnsDeltaPct = pct(returns7, returnsPrev7);
+
+      setTrend({
+        weeklySeries: weekly,
+        dailySeries: daily,
+        weeklyRevSeries: weeklyRev,
+        dailyRevSeries: dailyRev,
+        dailyItemsSeries: dailyItems,
+        dailyCompletedSeries: dailyCompleted,
+        dailyReturnSeries: dailyReturn,
+        metrics: { thisWeek: this7, lastWeek: prev7, avgWeek4, avgDay7, weekDeltaPct },
+        metricsRev: { thisWeek: this7Rev, lastWeek: prev7Rev, avgWeek4: avgWeek4Rev, avgDay7: avgDay7Rev, weekDeltaPct: weekRevDeltaPct },
+        extra: { items7, itemsPrev7, itemsDeltaPct, completed7, completedPrev7, completedDeltaPct, returns7, returnsPrev7, returnsDeltaPct }
+      });
+    });
+    return () => unsub();
+  }, []);
+
 
   const SHOW_ART = false;
 
@@ -240,6 +546,34 @@ function DashboardHome() {
     <div className="ao-page">
       <div className="ao-shell">
         <div className="ao-grid">
+          <section className="ao-statgrid">
+            <StatCard
+              title="Total Orders"
+              value={trend.metrics.thisWeek}
+              deltaPct={trend.metrics.weekDeltaPct}
+              trend={trend.metrics.weekDeltaPct > 0 ? 'up' : trend.metrics.weekDeltaPct < 0 ? 'down' : 'flat'}
+              series={trend.dailySeries.slice(-20)}
+              color="#f59e0b"
+            />
+            <StatCard
+              title="Order items over time"
+              value={trend.extra.items7}
+              deltaPct={trend.extra.itemsDeltaPct}
+              trend={trend.extra.itemsDeltaPct > 0 ? 'up' : trend.extra.itemsDeltaPct < 0 ? 'down' : 'flat'}
+              series={trend.dailyItemsSeries.slice(-20)}
+              color="#10b981"
+            />
+            <StatCard
+              title="Fulfilled orders over time"
+              value={trend.extra.completed7}
+              deltaPct={trend.extra.completedDeltaPct}
+              trend={trend.extra.completedDeltaPct > 0 ? 'up' : trend.extra.completedDeltaPct < 0 ? 'down' : 'flat'}
+              series={trend.dailyCompletedSeries.slice(-20)}
+              color="#22c55e"
+            />
+          </section>
+
+
           <section className="ao-card ao-card--orders">
             <div className="ao-card__header">
               <div className="ao-card__title">DTF Orders</div>

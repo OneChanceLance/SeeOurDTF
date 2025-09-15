@@ -206,18 +206,24 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
     const pages = [];
 
     const IMAGE_PADDING = 0;
+    const MARGIN_PX = Math.round(MARGIN * DPI);
 
     const allInstances = [];
     images.forEach(img => {
       for (let i = 0; i < img.quantity; i++) allInstances.push(img);
     });
 
-    console.log('[ImageArranger] Packer init', { PAGE_WIDTH, PAGE_HEIGHT, GAP });
-    const packer = new MaxRectsPacker(PAGE_WIDTH, PAGE_HEIGHT, GAP, { smart: true, pot: false, allowRotation: true });
+    console.log('[ImageArranger] Packer init', { PAGE_WIDTH, PAGE_HEIGHT, GAP, MARGIN_PX });
+    const packer = new MaxRectsPacker(
+      Math.max(1, PAGE_WIDTH - 2 * MARGIN_PX),
+      Math.max(1, PAGE_HEIGHT - 2 * MARGIN_PX),
+      GAP,
+      { smart: true, pot: false, allowRotation: true }
+    );
 
     const rectsToPack = allInstances.map((img, i) => {
-      const w = img.widthIn * DPI;
-      const h = img.heightIn * DPI;
+      const w = Math.round(img.widthIn * DPI);
+      const h = Math.round(img.heightIn * DPI);
       return { width: w, height: h, data: { img } };
     });
 
@@ -302,17 +308,14 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
           renderedCanvas = offCanvas;
         }
 
-        ctx.drawImage(
-          renderedCanvas,
-          rect.x,
-          rect.y + IMAGE_PADDING / 2,
-          renderedCanvas.width,
-          renderedCanvas.height
-        );
+        const drawX = rect.x + MARGIN_PX;
+        const drawY = rect.y + MARGIN_PX + IMAGE_PADDING / 2;
+        ctx.drawImage(renderedCanvas, drawX, drawY, renderedCanvas.width, renderedCanvas.height);
       });
 
       // Trim to actual size based on content bounds
-      const maxY = bin.rects.reduce((max, rect) => Math.max(max, rect.y + rect.height + IMAGE_PADDING), 0);
+      const contentMaxY = bin.rects.reduce((max, rect) => Math.max(max, rect.y + rect.height + IMAGE_PADDING), 0);
+      const maxY = Math.min(PAGE_HEIGHT, MARGIN_PX + contentMaxY + MARGIN_PX);
       // Draw-only trim to avoid large getImageData/putImageData copies
       const trimmed = document.createElement('canvas');
       trimmed.width = canvas.width;
@@ -346,6 +349,16 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
   const arrangeAllPages = async (embedMetadata = false) => {
     console.log('[ImageArranger] arrangeAllPages: start embedMetadata =', embedMetadata);
     imageCache.clear();
+    // --- Mobile short-circuit: do not build sheets on mobile/iOS ---
+    if (isMobile() || isIOS()) {
+      console.log('[ImageArranger] Mobile detected → skipping sheet build entirely');
+      const totalPictureArea = images.reduce(
+        (sum, img) => sum + (roundSize(img.widthIn) * roundSize(img.heightIn) * img.quantity),
+        0
+      );
+      setIsArranging(false);
+      return { previewImages: [], totalCanvasArea: totalPictureArea, previewMode: 'mobile' };
+    }
     // fast path: minimal logging for performance
     // ---- Fallback gate: skip heavy drawing for very large jobs ----
     const totalInstances = images.reduce((s, img) => s + Math.max(1, img.quantity || 1), 0);
@@ -442,27 +455,29 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
 
       // --- Metadata-embedding path (PNG.js) ---
       const IMAGE_PADDING = 10;
-      const MARGIN_X = 0;   // no left/right margin (machine already has 1in)
-      const MARGIN_Y = MARGIN; // keep existing top/bottom behavior
+      const MARGIN_X = Math.round(MARGIN * DPI);
+      const MARGIN_Y = Math.round(MARGIN * DPI);
       const container = canvasContainerRef.current;
       container.innerHTML = "";
       const frag = document.createDocumentFragment();
       let pageNum = 1;
       let { canvas, ctx } = createNewPage(pageNum, frag);
-      let cursorX = 0, cursorY = MARGIN_Y, rowHeight = 0;
+      let cursorX = MARGIN_X, cursorY = MARGIN_Y, rowHeight = 0;
       const pages = [{ canvas, ctx, pageMaxY: MARGIN_Y, pageMaxX: 0 }];
       const drawImage = (imgObj) => {
-        const w = imgObj.widthIn * DPI;
-        const h = imgObj.heightIn * DPI;
+        const w = Math.round(imgObj.widthIn * DPI);
+        const h = Math.round(imgObj.heightIn * DPI);
         let rotated = false;
-        if (cursorX + w > PAGE_WIDTH - MARGIN_X) {
-          if (
-            cursorX + h <= PAGE_WIDTH - MARGIN_X &&
-            cursorY + w <= PAGE_HEIGHT - MARGIN_Y
-          ) {
+        // Only add GAP between items, not after the last item in a row
+        const gapIfNeeded = cursorX > MARGIN_X ? GAP : 0;
+        const fitsWidth = (needW) => cursorX + gapIfNeeded + needW <= (PAGE_WIDTH - MARGIN_X);
+        if (!fitsWidth(w)) {
+          // Try rotated if that helps width AND height constraints
+          if (fitsWidth(h) && (cursorY + w <= PAGE_HEIGHT - MARGIN_Y)) {
             rotated = true;
           } else {
-            cursorX = 0;
+            // New row
+            cursorX = MARGIN_X;
             cursorY += rowHeight + GAP;
             rowHeight = 0;
           }
@@ -470,7 +485,7 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
         if ((rotated ? cursorY + w : cursorY + h) > PAGE_HEIGHT - MARGIN_Y) {
           pageNum++;
           ({ canvas, ctx } = createNewPage(pageNum, frag));
-          cursorX = 0;
+          cursorX = MARGIN_X;
           cursorY = MARGIN_Y;
           rowHeight = 0;
           pages.push({ canvas, ctx, pageMaxY: MARGIN_Y, pageMaxX: 0 });
@@ -497,19 +512,16 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
           if (imageCache.size > 600) { imageCache.clear(); }
           renderedCanvas = offCanvas;
         }
-        ctx.drawImage(
-          renderedCanvas,
-          cursorX + IMAGE_PADDING / 2,
-          cursorY + IMAGE_PADDING / 2,
-          renderedCanvas.width,
-          renderedCanvas.height
-        );
+        const drawX = cursorX + gapIfNeeded + IMAGE_PADDING / 2;
+        const drawY = cursorY + IMAGE_PADDING / 2;
+        ctx.drawImage(renderedCanvas, drawX, drawY, renderedCanvas.width, renderedCanvas.height);
         const drawW = renderedCanvas.width;
         const drawH = renderedCanvas.height;
         const page = pages[pages.length - 1];
-        page.pageMaxY = Math.max(page.pageMaxY, cursorY + drawH + IMAGE_PADDING);
-        page.pageMaxX = Math.max(page.pageMaxX, cursorX + drawW);
-        cursorX += drawW + GAP + IMAGE_PADDING;
+        page.pageMaxY = Math.max(page.pageMaxY, drawY + drawH + IMAGE_PADDING);
+        page.pageMaxX = Math.max(page.pageMaxX, drawX + drawW);
+        // advance cursor only by the drawn width (no trailing gap at row end)
+        cursorX = drawX + drawW;
         rowHeight = Math.max(rowHeight, drawH + IMAGE_PADDING);
       };
       let allInstances = [];
@@ -851,7 +863,10 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
           // Immediately convert to 300 DPI and upload sheets in the background;
           // when done, notify parent with sheetDataUrls so downstream can skip uploads.
           try {
-            if (USE_SERVER_SHEETS) {
+            // On mobile, always skip client background sheet uploads
+            if (isMobile() || isIOS()) {
+              console.log('[ImageArranger] Mobile device → skipping client background sheet uploads');
+            } else if (USE_SERVER_SHEETS) {
               console.log('[ImageArranger] Server pipeline enabled → skipping client background upload');
             } else {
               let sourcesForUpload = previewImages;
