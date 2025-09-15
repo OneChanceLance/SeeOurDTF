@@ -6,6 +6,7 @@ import ArrangeButton from '../components/dtf/ArrangeButton';
 import ClockIcon from '@mui/icons-material/AccessTime';
 import { v4 as uuidv4 } from 'uuid';
 import { roundSize } from '../utils/money';
+import { DPI } from '../config/dtfConfig';
 import { auth } from '../firebase';
 import { getStorage, ref, listAll, getDownloadURL } from "firebase/storage";
 import RecentlyUploaded from '../components/dtf/RecentlyUploaded';
@@ -22,14 +23,41 @@ function loadImageMetaFromFile(file) {
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
-      const widthIn = roundSize(img.width / 100);
-      const heightIn = roundSize(img.height / 100);
+      const trimTransparentBorder = (imgEl, alphaThreshold = 10) => {
+        try {
+          const w = imgEl.naturalWidth || imgEl.width;
+          const h = imgEl.naturalHeight || imgEl.height;
+          if (!w || !h) return { changed: false };
+          const c = document.createElement('canvas'); c.width = w; c.height = h;
+          const x = c.getContext('2d'); x.drawImage(imgEl, 0, 0);
+          const { data } = x.getImageData(0, 0, w, h);
+          let top = 0, left = 0, right = w - 1, bottom = h - 1;
+          const isOpaqueAt = (px) => data[px + 3] > alphaThreshold;
+          for (; top <= bottom; top++) { let f=false; const row=top*w*4; for (let col=0; col<w; col++){ if(isOpaqueAt(row+col*4)){ f=true; break;} } if(f) break; }
+          for (; bottom >= top; bottom--) { let f=false; const row=bottom*w*4; for (let col=0; col<w; col++){ if(isOpaqueAt(row+col*4)){ f=true; break;} } if(f) break; }
+          for (; left <= right; left++) { let f=false; for(let row=top; row<=bottom; row++){ const px=row*w*4+left*4; if(isOpaqueAt(px)){ f=true; break; } } if(f) break; }
+          for (; right >= left; right--) { let f=false; for(let row=top; row<=bottom; row++){ const px=row*w*4+right*4; if(isOpaqueAt(px)){ f=true; break; } } if(f) break; }
+          const cropW = Math.max(0, right-left+1); const cropH = Math.max(0, bottom-top+1);
+          if (cropW <= 0 || cropH <= 0 || (cropW === w && cropH === h)) return { changed: false };
+          const out = document.createElement('canvas'); out.width = cropW; out.height = cropH;
+          out.getContext('2d').drawImage(c, left, top, cropW, cropH, 0, 0, cropW, cropH);
+          return { changed: true, canvas: out };
+        } catch (e) { return { changed: false }; }
+      };
+
+      let srcOut = url; let pxW = img.width; let pxH = img.height;
+      const t = trimTransparentBorder(img, 10);
+      if (t.changed && t.canvas) {
+        try { srcOut = t.canvas.toDataURL('image/png'); pxW = t.canvas.width; pxH = t.canvas.height; } catch (_) {}
+      }
+      const widthIn = roundSize(pxW / DPI);
+      const heightIn = roundSize(pxH / DPI);
       resolve({
         name: file.name,
         widthIn,
         heightIn,
         quantity: 1,
-        src: url,
+        src: srcOut,
         file,
         lockAspectRatio: true,
       });
