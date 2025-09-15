@@ -392,7 +392,7 @@ function App() {
                   setPreviewMode(previewMode || 'full');
                 }}
               />
-              {(Array.isArray(sheetDataUrls) && sheetDataUrls.length > 0) && (
+              {(((Array.isArray(sheetDataUrls) && sheetDataUrls.length > 0) || isMobile)) && (
                 <ProceedToCheckout
                   images={images}
                   previewImages={previewImages}
@@ -547,7 +547,7 @@ function App() {
                   setPreviewMode(previewMode || 'full');
                 }}
               />
-              {(Array.isArray(sheetDataUrls) && sheetDataUrls.length > 0) && (
+              {(((Array.isArray(sheetDataUrls) && sheetDataUrls.length > 0) || isMobile)) && (
                 <ProceedToCheckout
                   images={images}
                   previewImages={previewImages}

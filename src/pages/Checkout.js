@@ -337,6 +337,9 @@ const Checkout = () => {
   }
 
 
+  // Basic mobile detection for conditional client behavior
+  const isMobile = (typeof navigator !== 'undefined') && /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (!net30Approved && (!stripe || !elements)) return;
@@ -448,8 +451,10 @@ const Checkout = () => {
 
     }
 
-    // Pictures: upload as-is (even if canvases are already uploaded), when client pipeline is enabled
-    if (!USE_SERVER_SHEETS) {
+    // Pictures: upload as-is (even if canvases are already uploaded)
+    // - Always upload on mobile to ensure server can access picture URLs
+    // - Or upload when client pipeline is enabled
+    if (isMobile || !USE_SERVER_SHEETS) {
       const storage = getStorage();
       for (let i = 0; i < effectivePictures.length; i++) {
         const picture = effectivePictures[i];
@@ -478,7 +483,7 @@ const Checkout = () => {
         setUploadedCount((prev) => prev + 1);
       }
     } else {
-      console.log('Skipping client uploads: USE_SERVER_SHEETS enabled. Server will generate and upload sheets.');
+      console.log('Skipping client picture uploads: USE_SERVER_SHEETS enabled and not mobile. Server will generate and upload from provided URLs.');
     }
 
     console.log("✅ net30Approved:", net30Approved);

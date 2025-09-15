@@ -97,8 +97,15 @@ export default function ProceedToCheckout({ images, previewImages, sheetDataUrls
   const CONVERT_PNG_DPI_URL = 'https://convertpngdpi-7tdimhpb4a-uc.a.run.app';
 
   // Removed blob conversions: expect pictures to carry base64 data URLs already
+  // Basic UA mobile detection (keep in sync with ImageArranger)
+  const isMobile = (() => {
+    if (typeof navigator === 'undefined') return false;
+    return /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  })();
 
-  const canProceed = Array.isArray(sheetDataUrls) && sheetDataUrls.length > 0;
+  // Allow proceeding on mobile with pictures only (no sheets)
+  const canProceed = (Array.isArray(sheetDataUrls) && sheetDataUrls.length > 0)
+    || (isMobile && Array.isArray(pictures) && pictures.length > 0);
 
   const handleCheckout = async () => {
     if (!canProceed) return; // Require uploaded sheet URLs before proceeding
@@ -113,13 +120,19 @@ export default function ProceedToCheckout({ images, previewImages, sheetDataUrls
       : (previewMode === 'safe' ? null : previewImages);
 
     if (!canvasImagesForCheckout || !canvasImagesForCheckout.length) {
-      // As a last resort (e.g., safe mode + no sheetDataUrls passed), build real sheets headlessly here
-      console.warn('PTC: building sheets headlessly because only placeholders are available.');
-      try {
-        canvasImagesForCheckout = await buildSheetsHeadlessForPTC(images || []);
-      } catch (e) {
-        console.error('PTC headless build failed, falling back to previewImages:', e);
-        canvasImagesForCheckout = previewImages || [];
+      if (isMobile) {
+        // On mobile, explicitly avoid building sheets; proceed with pictures only
+        console.warn('PTC: mobile detected → skipping headless sheet build; proceeding with pictures only.');
+        canvasImagesForCheckout = [];
+      } else {
+        // As a last resort (e.g., safe mode + no sheetDataUrls passed), build real sheets headlessly here
+        console.warn('PTC: building sheets headlessly because only placeholders are available.');
+        try {
+          canvasImagesForCheckout = await buildSheetsHeadlessForPTC(images || []);
+        } catch (e) {
+          console.error('PTC headless build failed, falling back to previewImages:', e);
+          canvasImagesForCheckout = previewImages || [];
+        }
       }
     }
 
