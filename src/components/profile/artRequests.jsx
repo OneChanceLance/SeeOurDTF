@@ -80,7 +80,8 @@ export default function ArtHistory({ userOrders }) {
   useEffect(() => {
     if (selectedOrder?.images?.length) {
       selectedOrder.images.forEach((img, i) => {
-        loadImageDimensions(img, i);
+        const src = typeof img === 'string' ? img : img?.url || '';
+        loadImageDimensions(src, i);
       });
     }
   }, [selectedOrder]);
@@ -421,12 +422,12 @@ export default function ArtHistory({ userOrders }) {
                       borderLeft: "5px solid #94C940",
                       cursor: "pointer",
                     }}
-                    onClick={() => setPreviewImage(img)}
+                    onClick={() => setPreviewImage(typeof img === 'string' ? img : (img?.url || ''))}
                   >
                     <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
                       <img
-                        src={img}
-                        alt={img.name || `Image ${i + 1}`}
+                        src={typeof img === 'string' ? img : (img?.url || '')}
+                        alt={img?.name || `Image ${i + 1}`}
                         style={{
                           width: 60,
                           height: 60,
@@ -437,7 +438,7 @@ export default function ArtHistory({ userOrders }) {
                       />
                       <Box>
                         <Typography fontWeight={600}>
-                          {img.name || `Image ${i + 1}`}
+                          {img?.name || `Image ${i + 1}`}
                         </Typography>
                         <Typography variant="body2" color="text.secondary">
                           Size:
@@ -446,7 +447,7 @@ export default function ArtHistory({ userOrders }) {
                             : "..."}
                         </Typography>
                         <Typography variant="body2" color="text.secondary">
-                          Quantity: {img.quantity || 1}
+                          Quantity: {img?.quantity || img?.count || 1}
                         </Typography>
                       </Box>
                     </Box>

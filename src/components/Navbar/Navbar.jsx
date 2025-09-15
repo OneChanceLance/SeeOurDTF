@@ -3,7 +3,7 @@ import { useNavigate, Link, useLocation } from "react-router-dom";
 import logo from "../images/sodtf logo dark horizontal.png"; // Adjust the path as necessary
 import { auth, db } from "../../firebase";
 import { onAuthStateChanged } from "firebase/auth";
-import { doc, getDoc } from "firebase/firestore";
+import { doc, getDoc, onSnapshot } from "firebase/firestore";
 import {
   AppBar,
   Toolbar,
@@ -23,11 +23,22 @@ import { AccountCircle } from "@mui/icons-material";
 import MenuIcon from "@mui/icons-material/Menu";
 import CloseIcon from "@mui/icons-material/Close";
 
+const getBannerBg = (type) => {
+  const map = {
+    warning: "#f59e0b", // amber
+    danger: "#ef4444", // red
+    error: "#ef4444",
+    info: "#2563eb", // blue
+    success: "#16a34a", // green
+  };
+  return map[String(type || "").toLowerCase()] || "#111827"; // slate fallback
+};
 function Navbar() {
   const [userRole, setUserRole] = useState(null);
   const [userEmail, setUserEmail] = useState(null);
   const [userData, setUserData] = useState({});
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [siteBanner, setSiteBanner] = useState(null);
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
 
@@ -65,6 +76,17 @@ function Navbar() {
     return () => unsubscribe();
   }, []);
 
+  useEffect(() => {
+    const unsub = onSnapshot(
+      doc(db, "adminSettings", "siteBanner"),
+      (snap) => setSiteBanner(snap.exists() ? snap.data() : null),
+      (err) => {
+        console.error("Navbar banner subscription failed:", err);
+        if (err?.code === "permission-denied") setSiteBanner(null);
+      }
+    );
+    return () => unsub();
+  }, []);
   return (
     <>
       <AppBar
@@ -73,6 +95,34 @@ function Navbar() {
         elevation={0}
         sx={{ top: 0, width: "100%", zIndex: (theme) => theme.zIndex.appBar }}
       >
+        {siteBanner?.enabled && siteBanner?.message ? (
+          <div
+            style={{
+              width: "100%",
+              padding: "6px 12px",
+              textAlign: "center",
+              fontWeight: 600,
+              background: getBannerBg(siteBanner.type),
+              color: "#fff",
+            }}
+          >
+            <span>{siteBanner.message}</span>
+            {siteBanner.linkUrl ? (
+              <a
+                href={siteBanner.linkUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  marginLeft: 12,
+                  textDecoration: "underline",
+                  color: "#fff",
+                }}
+              >
+                {siteBanner.linkText || "Learn more"}
+              </a>
+            ) : null}
+          </div>
+        ) : null}
         {isMobile ? (
           <Toolbar
             sx={{
@@ -420,7 +470,7 @@ function Navbar() {
       </AppBar>
       {/* Spacer to push down content below fixed navbar */}
       <Toolbar />
-      <Box sx={{ height: { xs: 60, sm: 64, md: 150 } }} />
+      <Box sx={{ height: { xs: 60, sm: 4, md: 180 } }} />
     </>
   );
 }

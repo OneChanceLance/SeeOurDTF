@@ -1,137 +1,153 @@
 import React from "react";
-import {
-  Card,
-  CardContent,
-  Typography,
-  Box,
-  IconButton,
-  Chip,
-} from "@mui/material";
-import ArrowForwardIosIcon from "@mui/icons-material/ArrowForwardIos";
 
-export default function OrderCard({ order, onClick, matchLabels = [] }) {
-  const submissionDate =
-    order.createdAt?.toDate?.().toLocaleDateString() ||
-    new Date(order.createdAt).toLocaleDateString();
-  const imageCount = order.images?.length || 0;
+export default function OrderCard({
+  order,
+  onClick,
+  selected = false,
+  onSelectChange,
+}) {
+  // Helpers
+  const toDateSafe = (ts) => {
+    if (!ts) return null;
+    // Native Date instance
+    if (ts instanceof Date) return ts;
+    // Firestore Timestamp
+    if (typeof ts?.toDate === "function") {
+      try {
+        return ts.toDate();
+      } catch (_) {
+        /* ignore */
+      }
+    }
+    // Firestore-like object {seconds, nanoseconds}
+    if (
+      typeof ts === "object" &&
+      ts !== null &&
+      typeof ts.seconds === "number"
+    ) {
+      return new Date(ts.seconds * 1000);
+    }
+    // Numeric epoch (allow seconds or ms)
+    if (typeof ts === "number") {
+      const ms = ts < 1e12 ? ts * 1000 : ts; // treat small numbers as seconds
+      return new Date(ms);
+    }
+    // ISO string or other date-compatible string
+    if (typeof ts === "string") return new Date(ts);
+    return null;
+  };
+  const fmtDate = (ts) => {
+    const d = toDateSafe(ts);
+    if (!(d instanceof Date) || isNaN(d)) return "—";
+    const dtf = new Intl.DateTimeFormat("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+    const s = dtf.format(d); // e.g., "11 Feb 2024"
+    return s.replace(/ (\d{4})$/, ", $1"); // -> "11 Feb, 2024"
+  };
+  const money = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n)
+      ? n.toLocaleString(undefined, {
+          style: "currency",
+          currency: "USD",
+          maximumFractionDigits: 2,
+        })
+      : v != null
+        ? String(v)
+        : "—";
+  };
 
-  // Define border color based on order status
+  // Derivations
+  const idShort = order?.id
+    ? `#${String(order.id).slice(0, 4)}${String(order.id).slice(-2)}`
+    : "—";
+  const dateLabel = fmtDate(order?.createdAt);
+  const customerName = order?.customerName || "Customer";
+  const total = order?.total ?? order?.amount ?? order?.price ?? 0;
+  const paid = order?.amountPaid ?? 0;
+  const paymentSuccess =
+    Number(total) > 0
+      ? Number(paid) >= Number(total)
+      : !!order?.paidInFull || order?.paymentStatus === "success";
+  const paymentLabel = paymentSuccess ? "Success" : "Pending";
+  const itemsCount = Array.isArray(order?.items)
+    ? order.items.length
+    : Array.isArray(order?.images)
+      ? order.images.length
+      : Array.isArray(order?.pictures)
+        ? order.pictures.length
+        : 0;
+  const itemsLabel = `${itemsCount} ${itemsCount === 1 ? "item" : "items"}`;
 
-  const borderColor =
-    order.status === "Completed"
-      ? " #94C940"
-      : order.status === "Pending"
-        ? " #FFA726"
-        : order.status === "Cancelled"
-          ? " #E57373"
-          : order.status === "Downloaded"
-            ? " #42A5F5"
-            : " #42A5F5";
+  // Status mapping → colored pill
+  const rawStatus = String(order?.status || "").trim();
+  const norm = rawStatus.toLowerCase().replace(/[\s_-]+/g, "");
+  const statusMap = {
+    pending: "Pending",
+    downloaded: "Downloaded",
+    inprogress: "In Progress",
+    completed: "Completed",
+    cancelled: "Cancelled",
+  };
+  const statusKey =
+    norm === "in-progress" || norm === "in_progress" ? "inprogress" : norm;
+  const statusLabel = statusMap[statusKey] || "Pending";
+  const statusClass = `op-pill--status-${statusKey in statusMap ? statusKey : "pending"}`;
+
+  const onKey = (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onClick && onClick(order);
+    }
+  };
 
   return (
-    <Box
-      sx={{
-        width: "100%",
-        transition: "transform 0.5s ease-in-out",
-        "&:hover": {
-          transform: "translateX(2px)",
-        },
-      }}
+    <div
+      className="op-row"
+      role="button"
+      tabIndex={0}
+      onClick={() => onClick && onClick(order)}
+      onKeyDown={onKey}
     >
-      <Card
-        onClick={() => onClick(order)}
-        sx={{
-          width: "100%",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-around",
-          mb: 2,
-          borderRadius: 3,
-          boxShadow: 4,
-          background: "linear-gradient(135deg, #ffffff, #f8f9fa)",
-          borderLeft: `6px solid ${borderColor}`,
-          cursor: "pointer",
-          transition: "all 0.3s ease",
-          "&:hover": {
-            boxShadow: 6,
-            transform: "translateY(-2px)",
-            background: "linear-gradient(135deg, #f3fef3, #f9fbf9)",
-          },
-        }}
-      >
-        <CardContent sx={{ flex: 1 }}>
-          <Typography
-            variant="subtitle2"
-            sx={{ color: "#888", fontSize: "0.85rem", textAlign: "left" }}
-          >
-            Submitted: {submissionDate}
-          </Typography>
+      <div className="op-cell op-cell--check">
+        <input
+          type="checkbox"
+          aria-label="select row"
+          checked={!!selected}
+          onChange={(e) => onSelectChange && onSelectChange(e.target.checked)}
+          onClick={(e) => e.stopPropagation()}
+        />
+      </div>
+      <div className="op-cell op-cell--order">{idShort}</div>
+      <div className="op-cell op-cell--date">{dateLabel}</div>
+      <div className="op-cell op-cell--customer">{customerName}</div>
 
-          <Typography
-            variant="h6"
-            sx={{
-              fontWeight: 600,
-              fontSize: "1.2rem",
-              color: "rgb(84, 90, 93)",
-              fontFamily: '"Anek Latin", sans-serif',
-              textAlign: "left",
-            }}
-          >
-            {order.customerName}
-          </Typography>
-          <Box sx={{ display: "flex", gap: 3, mt: 1 }}>
-            <Chip
-              size="small"
-              label={order.status}
-              variant="filled"
-              style={{
-                backgroundColor: `${borderColor}`,
-                color: "white",
-                fontFamily: "Anek Latin",
-                fontWeight: 500,
-              }}
+      <div className="op-cell op-cell--total">{money(total)}</div>
+      <div className="op-cell op-cell--items">{itemsLabel}</div>
+      <div className="op-cell op-cell--status">
+        <span className={`op-pill ${statusClass}`}>{statusLabel}</span>
+      </div>
+      <div className="op-cell op-cell--action">
+        <button className="op-icon" aria-label="view">
+          <svg viewBox="0 0 24 24" width="16" height="16">
+            <path
+              fill="currentColor"
+              d="M12 5c-7 0-10 7-10 7s3 7 10 7 10-7 10-7-3-7-10-7zm0 12a5 5 0 110-10 5 5 0 010 10z"
             />
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-              <img
-                src="https://img.icons8.com/fluency-systems-filled/24/image.png"
-                alt="images"
-                width={18}
-                height={18}
-              />
-              <Typography
-                variant="body2"
-                sx={{ color: "#546e7a", fontSize: "0.9rem" }}
-              >
-                {imageCount} images
-              </Typography>
-            </Box>
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-              <img
-                src="https://img.icons8.com/ios-filled/24/barcode.png"
-                alt="ID"
-                width={16}
-                height={16}
-              />
-              <Typography
-                variant="body2"
-                sx={{ color: "#546e7a", fontSize: "0.9rem" }}
-              >
-                {order.id}
-              </Typography>
-            </Box>
-          </Box>
-          {Array.isArray(matchLabels) && matchLabels.length > 0 && (
-            <Box sx={{ mt: 1, display: "flex", gap: 0.5, flexWrap: "wrap" }}>
-              {matchLabels.map((label, idx) => (
-                <Chip key={idx} size="small" label={label} variant="outlined" />
-              ))}
-            </Box>
-          )}
-        </CardContent>
-        <IconButton>
-          <ArrowForwardIosIcon sx={{ color: "#94C940" }} />
-        </IconButton>
-      </Card>
-    </Box>
+          </svg>
+        </button>
+        <button className="op-icon" aria-label="message">
+          <svg viewBox="0 0 24 24" width="16" height="16">
+            <path
+              fill="currentColor"
+              d="M20 2H4a2 2 0 00-2 2v18l4-4h14a2 2 0 002-2V4a2 2 0 00-2-2z"
+            />
+          </svg>
+        </button>
+      </div>
+    </div>
   );
 }

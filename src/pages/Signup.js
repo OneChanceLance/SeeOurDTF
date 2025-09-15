@@ -40,6 +40,7 @@ function Signup() {
         firstName: form.firstName,
         lastName: form.lastName,
         phone: form.phone,
+
       });
 
       if (response.data.success) {

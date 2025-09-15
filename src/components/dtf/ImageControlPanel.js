@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
-import { Box, Card, CardContent, Typography, TextField, Button, Divider, List, ListItem, ListItemText, ListItemAvatar, Avatar, Checkbox, FormControlLabel, Dialog, DialogTitle, DialogContent, DialogActions, Alert } from '@mui/material';
+import { Box, Card, CardContent, Typography, Button, Divider, List, ListItem, ListItemText, ListItemAvatar, Avatar, Checkbox, FormControlLabel } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
 import IconButton from '@mui/material/IconButton';
 import UploadButton from './UploadButton';
@@ -11,8 +11,8 @@ import ImageConfig from './ImageConfig';
 import ArrangeButton from './ArrangeButton';
 import { v4 as uuidv4 } from 'uuid';
 
-// Round a number to the nearest hundredth
-const roundHundredth = num => Math.round(num * 100) / 100;
+import RecentlyUploaded from './RecentlyUploaded';
+import { roundSize } from '../../utils/money';
 
 export default function ImageControlPanel({ images, setImages, onArrangeClick }) {
 
@@ -23,7 +23,7 @@ export default function ImageControlPanel({ images, setImages, onArrangeClick })
 
   const [localImages, setLocalImages] = useState(images);
 
-  
+
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     let sessionId = params.get('sessionId');
@@ -37,6 +37,15 @@ export default function ImageControlPanel({ images, setImages, onArrangeClick })
     setSessionId(sessionId);
 
     const openReq = indexedDB.open('dtfSessionDb');
+    openReq.onupgradeneeded = () => {
+      const db = openReq.result;
+      if (!db.objectStoreNames.contains('sessions')) {
+        db.createObjectStore('sessions');
+      }
+      if (!db.objectStoreNames.contains('checkout')) {
+        db.createObjectStore('checkout');
+      }
+    };
     openReq.onerror = () => {
       console.error('Failed to open IndexedDB:', openReq.error);
     };
@@ -102,51 +111,49 @@ export default function ImageControlPanel({ images, setImages, onArrangeClick })
   // Arrange trigger after images state update
   const [shouldArrange, setShouldArrange] = useState(false);
   const [showRecent, setShowRecent] = useState(false);
-  const [recentImages, setRecentImages] = useState([]);
-  const [searchQuery, setSearchQuery] = useState('');
   const [showError, setShowError] = useState(false);
 
   // Drag and drop handlers
-const handleDrop = (event) => {
-  event.preventDefault();
-  const files = Array.from(event.dataTransfer.files);
-  const imageFiles = files.filter(file => file.type.startsWith('image/'));
+  const handleDrop = (event) => {
+    event.preventDefault();
+    const files = Array.from(event.dataTransfer.files);
+    const imageFiles = files.filter(file => file.type.startsWith('image/'));
 
-  const loadImagePromises = imageFiles.map(file => {
-    return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const img = new Image();
-        img.onload = () => {
-          const widthIn = +(img.width / 100).toFixed(2);
-          const heightIn = +(img.height / 100).toFixed(2);
-          const newImg = {
-            src: e.target.result,
-            name: file.name,
-            widthIn,
-            heightIn,
-            quantity: 1,
-            scale: 100,
-            lockAspectRatio: true,
-            image: img
+    const loadImagePromises = imageFiles.map(file => {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            const widthIn = +(img.width / 100).toFixed(2);
+            const heightIn = +(img.height / 100).toFixed(2);
+            const newImg = {
+              src: e.target.result,
+              name: file.name,
+              widthIn,
+              heightIn,
+              quantity: 1,
+              scale: 100,
+              lockAspectRatio: true,
+              image: img
+            };
+            resolve(newImg);
           };
-          resolve(newImg);
+          img.src = e.target.result;
         };
-        img.src = e.target.result;
-      };
-      reader.readAsDataURL(file);
+        reader.readAsDataURL(file);
+      });
     });
-  });
 
-  Promise.all(loadImagePromises).then(newImages => {
-    console.log('Uploaded images via drop:', newImages);
-    setLocalImages(prev => {
-      const updated = [...prev, ...newImages];
-      saveSessionImages(updated);
-      return updated;
+    Promise.all(loadImagePromises).then(newImages => {
+      console.log('Uploaded images via drop:', newImages);
+      setLocalImages(prev => {
+        const updated = [...prev, ...newImages];
+        saveSessionImages(updated);
+        return updated;
+      });
     });
-  });
-};
+  };
 
   const handleDragOver = (event) => {
     event.preventDefault();
@@ -159,25 +166,6 @@ const handleDrop = (event) => {
     }
   }, [shouldArrange, onArrangeClick]);
 
-  useEffect(() => {
-    const loadRecentImages = async () => {
-      const user = auth.currentUser;
-      if (!user) return;
-      const storage = getStorage();
-      const listRef = ref(storage, `pictures/${user.uid}`);
-      try {
-        const result = await listAll(listRef);
-        const entries = await Promise.all(result.items.map(async (item) => {
-          const url = await getDownloadURL(item);
-          return { url, name: item.name };
-        }));
-        setRecentImages(entries);
-      } catch (err) {
-        console.error("Error loading recent uploads:", err);
-      }
-    };
-    loadRecentImages();
-  }, []);
 
   const updateImage = (index, key, value) => {
 
@@ -192,8 +180,8 @@ const handleDrop = (event) => {
       newImages[index] = {
         ...orig,
         scale,
-        widthIn: roundHundredth((originalImg?.width || 100) * scale / 100),
-        heightIn: roundHundredth((originalImg?.height || 100) * scale / 100),
+        widthIn: roundSize((originalImg?.width || 100) * scale / 100),
+        heightIn: roundSize((originalImg?.height || 100) * scale / 100),
       };
 
     } else if (key === 'widthIn' && orig.lockAspectRatio) {
@@ -206,8 +194,8 @@ const handleDrop = (event) => {
         const ratio = (originalImg.height || 1) / (originalImg.width || 1);
         newImages[index] = {
           ...orig,
-          widthIn: roundHundredth(newW),
-          heightIn: roundHundredth(newW * ratio),
+          widthIn: roundSize(newW),
+          heightIn: roundSize(newW * ratio),
         };
       }
 
@@ -221,8 +209,8 @@ const handleDrop = (event) => {
         const ratio = (originalImg.width || 1) / (originalImg.height || 1);
         newImages[index] = {
           ...orig,
-          heightIn: roundHundredth(newH),
-          widthIn: roundHundredth(newH * ratio),
+          heightIn: roundSize(newH),
+          widthIn: roundSize(newH * ratio),
         };
       }
 
@@ -295,145 +283,119 @@ const handleDrop = (event) => {
       )}
       <Box onDrop={handleDrop} onDragOver={handleDragOver}>
         <Box sx={{ display: 'flex' }}>
-        {/* Sidebar */}
-        <Box sx={{ width: 240, p: 2, borderRight: '1px solid #ddd' }}>
-          <div style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-            <h1 style={{ fontFamily: 'Anek Latin' }}>FILE MANAGER</h1>
-          </div>
-          <UploadButton onUpload={(newImages) => {
-            console.log('Uploaded images:', newImages);
-            setLocalImages(prev => {
-              const updated = [...prev, ...newImages];
-              saveSessionImages(updated);
-              return updated;
-            });
-          }} />
-          <Button variant="text" startIcon={<ClockIcon />} sx={{
-            mb: 1,
-            backgroundColor: '#94C940',
-            color: 'white',
-            borderRadius: '8px',
-            px: 3,
-            py: 0,
-            fontWeight: '1000',
-            fontFamily: 'Anek Latin',
-            fontSize: '1.4rem',
-            textTransform: 'uppercase',
-            '&:hover': {
+          {/* Sidebar */}
+          <Box sx={{ width: 240, p: 2, borderRight: '1px solid #ddd' }}>
+            <div style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+              <h1 style={{ fontFamily: 'Anek Latin' }}>FILE MANAGER</h1>
+            </div>
+            <UploadButton onUpload={(newImages) => {
+              console.log('Uploaded images:', newImages);
+              setLocalImages(prev => {
+                const updated = [...prev, ...newImages];
+                saveSessionImages(updated);
+                return updated;
+              });
+            }} />
+            <Button variant="text" startIcon={<ClockIcon />} sx={{
+              mb: 1,
               backgroundColor: '#94C940',
-            }
-          }} onClick={() => setShowRecent(true)}>Recent</Button>
+              color: 'white',
+              borderRadius: '8px',
+              px: 3,
+              py: 0,
+              fontWeight: '1000',
+              fontFamily: 'Anek Latin',
+              fontSize: '1.4rem',
+              textTransform: 'uppercase',
+              '&:hover': {
+                backgroundColor: '#94C940',
+              }
+            }} onClick={() => setShowRecent(true)}>Recent</Button>
 
-          <List>
+            <List>
+              {localImages.map((img, i) => (
+                <ListItem key={i} sx={{ mb: 1 }}>
+                  <ListItemAvatar>
+                    <Avatar variant="square" src={img.src} sx={{ width: 40, height: 40 }} />
+                  </ListItemAvatar>
+                  <ListItemText primary={`Image ${i + 1}`} />
+                  <IconButton edge="end" onClick={() => {
+                    setLocalImages(prev => {
+                      const updated = [...prev];
+                      updated.splice(i, 1);
+                      saveSessionImages(updated);
+                      return updated;
+                    });
+                  }}>
+                    <DeleteIcon />
+                  </IconButton>
+                </ListItem>
+              ))}
+            </List>
+          </Box>
+
+          {/* Controls */}
+          <Box sx={{ flexGrow: 1, p: 2, overflowY: 'auto', maxHeight: 'calc(70vh - 32px)' }}>
             {localImages.map((img, i) => (
-              <ListItem key={i} sx={{ mb: 1 }}>
-                <ListItemAvatar>
-                  <Avatar variant="square" src={img.src} sx={{ width: 40, height: 40 }} />
-                </ListItemAvatar>
-                <ListItemText primary={`Image ${i + 1}`} />
-                <IconButton edge="end" onClick={() => {
-                  setLocalImages(prev => {
-                    const updated = [...prev];
-                    updated.splice(i, 1);
-                    saveSessionImages(updated);
-                    return updated;
-                  });
-                }}>
-                  <DeleteIcon />
-                </IconButton>
-              </ListItem>
+              <ImageConfig
+                key={i}
+                img={img}
+                index={i}
+                CANVAS_WIDTH={CANVAS_WIDTH}
+                CANVAS_HEIGHT={CANVAS_HEIGHT}
+                updateImage={updateImage}
+              />
             ))}
-          </List>
-        </Box>
+            <ArrangeButton onClick={() => {
+              console.log('🧠 Arrange button clicked');
 
-        {/* Controls */}
-        <Box sx={{ flexGrow: 1, p: 2, overflowY: 'auto', maxHeight: 'calc(70vh - 32px)' }}>
-          {localImages.map((img, i) => (
-            <ImageConfig
-              key={i}
-              img={img}
-              index={i}
-              CANVAS_WIDTH={CANVAS_WIDTH}
-              CANVAS_HEIGHT={CANVAS_HEIGHT}
-              updateImage={updateImage}
-            />
-          ))}
-          <ArrangeButton onClick={() => {
-  console.log('🧠 Arrange button clicked');
+              setShowError(false); // Always hide the error popup before doing anything
 
-  setShowError(false); // Always hide the error popup before doing anything
+              const allValid = localImages.every(img =>
+                img.name && img.widthIn && img.heightIn && img.quantity,
+              );
+              if (!allValid) {
+                setShowError(true);
+                return;
+              }
 
-  const allValid = localImages.every(img =>
-    img.name && img.widthIn && img.heightIn && img.quantity,
-  );
-  if (!allValid) {
-    setShowError(true);
-    return;
-  }
+              if (window.__arrangeClickRunning) {
+                console.log('⚠️ Arrange already running, skipping...');
+                return;
+              }
+              window.__arrangeClickRunning = true;
 
-  if (window.__arrangeClickRunning) {
-    console.log('⚠️ Arrange already running, skipping...');
-    return;
-  }
-  window.__arrangeClickRunning = true;
+              flushSync(() => {
+                setImages(localImages);
+              });
 
-  flushSync(() => {
-    setImages(localImages);
-  });
+              setTimeout(() => {
+                try {
+                  setShouldArrange(true);
+                } finally {
+                  window.__arrangeClickRunning = false;
+                }
+              }, 0);
+            }} />
+          </Box>
 
-  setTimeout(() => {
-    try {
-      setShouldArrange(true);
-    } finally {
-      window.__arrangeClickRunning = false;
-    }
-  }, 0);
-}} />
-        </Box>
-
-        <Dialog open={showRecent} onClose={() => setShowRecent(false)} maxWidth="md" fullWidth>
-          <DialogTitle>Select Recent Images</DialogTitle>
-          <DialogContent>
-            <TextField
-              fullWidth
-              placeholder="Search by name"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              sx={{ mb: 2 }}
-            />
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
-              {recentImages
-                .filter(entry => entry.name.toLowerCase().includes(searchQuery.toLowerCase()))
-                .map((entry, idx) => (
-                  <Box key={idx} component="img" src={entry.url} alt={entry.name}
-                    sx={{ width: 100, height: 100, objectFit: 'cover', cursor: 'pointer', border: '1px solid #ccc' }}
-                    onClick={() => {
-                      const img = new Image();
-                      img.crossOrigin = "anonymous";
-                      img.onload = () => {
-                        const widthIn = +(img.width / 100).toFixed(2);
-                        const heightIn = +(img.height / 100).toFixed(2);
-                        setLocalImages(prev => [...prev, {
-                          src: entry.url,
-                          name: entry.name,
-                          fromRecent: true,
-                          widthIn,
-                          heightIn,
-                          image: img,
-                                  lockAspectRatio: true
-                        }]);
-                        setShowRecent(false);
-                      };
-                      img.src = entry.url;
-                    }}
-                  />
-                ))}
-            </Box>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => setShowRecent(false)}>Close</Button>
-          </DialogActions>
-        </Dialog>
+          <RecentlyUploaded
+            open={showRecent}
+            onClose={() => setShowRecent(false)}
+            onSelect={(imgData) => {
+              setLocalImages(prev => {
+                const added = {
+                  ...imgData, // src, name, widthIn, heightIn, image, fromRecent
+                  quantity: imgData.quantity ?? 1,
+                  scale: imgData.scale ?? 100,
+                  lockAspectRatio: imgData.lockAspectRatio ?? true,
+                };
+                const updated = [...prev, added];
+                saveSessionImages(updated);
+                return updated;
+              });
+            }}
+          />
         </Box>
       </Box>
     </>

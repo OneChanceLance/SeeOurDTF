@@ -6,9 +6,43 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Box, Typography, Paper, Divider, Button, CircularProgress, TextField, Grid } from '@mui/material';
 import { Elements, useStripe, useElements, PaymentRequestButtonElement } from '@stripe/react-stripe-js';
 import { stripePromise } from '../stripe';
-
+// import { MaxRectsPacker } from 'maxrects-packer';
+// import { DPI, SHEET_WIDTH_IN, SHEET_HEIGHT_IN } from '../config/dtfConfig';
 import { changeDpiDataUrl } from 'changedpi';
 import { getStorage, ref, uploadString, getDownloadURL } from 'firebase/storage';
+import { roundMoney } from '../utils/money';
+import { USE_SERVER_SHEETS } from '../config/featureFlags';
+
+// ---- IndexedDB helpers for large checkout payloads ----
+function openCheckoutDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('dtfSessionDb', 2);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('sessions')) db.createObjectStore('sessions');
+      if (!db.objectStoreNames.contains('checkout')) db.createObjectStore('checkout');
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+function loadCheckoutPayload(sessionId) {
+  return openCheckoutDb().then(db => new Promise((resolve, reject) => {
+    const tx = db.transaction('checkout', 'readonly');
+    const getReq = tx.objectStore('checkout').get(sessionId || 'default');
+    getReq.onsuccess = () => resolve(getReq.result || null);
+    getReq.onerror = () => reject(getReq.error);
+  }));
+}
+async function removeCheckoutPayload(sessionId) {
+  const db = await openCheckoutDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('checkout', 'readwrite');
+    tx.objectStore('checkout').delete(sessionId || 'default');
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+}
 
 /**
  * @typedef {Object} Window
@@ -18,7 +52,7 @@ import { getStorage, ref, uploadString, getDownloadURL } from 'firebase/storage'
 /**
  * @type {function(...any): void}
  */
-const gtag = window.gtag || function () { };
+const gtag = (typeof window !== 'undefined' && window.gtag) ? window.gtag : () => { };
 
 
 // Error code to user-visible message mapping
@@ -29,9 +63,28 @@ const ERROR_MESSAGES = {
   ORDER_SUBMIT_FAILED: 'Failed to submit order. Please contact support.',
   // add more codes as needed
 };
+// Limit concurrent async uploads
+async function runWithLimit(limit, tasks) {
+  const results = new Array(tasks.length);
+  let i = 0;
+  const workers = Array.from({ length: Math.min(limit, tasks.length) }, async () => {
+    while (true) {
+      const idx = i++;
+      if (idx >= tasks.length) break;
+      results[idx] = await tasks[idx]();
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+// Using client-side DPI conversion; no server-side DPI endpoint
 
 const Checkout = () => {
   const { state } = useLocation(); // Grab the data sent through navigate
+  // Safeguards if user lands directly without navigation state
+  const safeTotalCost = state?.totalCost ?? 0;
+  const sessionIdFromState = state?.sessionId ?? '';
   const {
     totalImages = 0,
     totalSquareInches = 0,
@@ -39,6 +92,23 @@ const Checkout = () => {
     pictures = [],
     costPerInch: incomingRate,
   } = state || {};
+
+
+  // Log the order payload at initialization for debugging (state only; IDB logs later) ONCE on mount
+  React.useEffect(() => {
+    console.log("📝 Checkout initialized with payload (state only):", {
+      sessionId: sessionIdFromState,
+      totalImages,
+      totalSquareInches,
+      canvasImages,
+      pictures,
+      costPerInch: incomingRate,
+      totalCost: safeTotalCost,
+      previewMode: state?.previewMode || 'full'
+    });
+    // Using client-side DPI conversion during checkout (no server endpoint)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const navigate = useNavigate();
 
@@ -53,6 +123,8 @@ const Checkout = () => {
   const [name, setName] = useState('');
   const [showPreviews, setShowPreviews] = useState(false);
   const [enlargedPreview, setEnlargedPreview] = useState(false)
+  // For safe rendering of very large previews (convert data: -> blob:)
+  const [previewObjectUrls, setPreviewObjectUrls] = useState([]);
   const [discountPercent, setDiscountPercent] = useState(0);
   const [showSuccessOverlay, setShowSuccessOverlay] = useState(false);
   // Error overlay state
@@ -62,18 +134,18 @@ const Checkout = () => {
   const [paymentRequest, setPaymentRequest] = useState(null);
   const [paymentRequestSupported, setPaymentRequestSupported] = useState(false);
   const [authLoaded, setAuthLoaded] = useState(false);
-
+  const [uploading, setUploading] = useState(false);
+  const [uploadedCount, setUploadedCount] = useState(0);
+  const [uploadTotal, setUploadTotal] = useState(0);
+  // Removed per-request: no per-file percentage tracking, only count of files
+  const [idbLoaded, setIdbLoaded] = useState(false);
+  const [idbCanvasImages, setIdbCanvasImages] = useState([]);
+  const [idbSheetGroups, setIdbSheetGroups] = useState([]);
+  const [idbPictures, setIdbPictures] = useState([]);
   // Ref to track if Stripe elements have been mounted
   const stripeElementsMounted = useRef(false);
 
-  function roundMoney(value) {
-    const thousandths = Math.floor((value * 1000) % 10);
-    if (thousandths >= 5) {
-      return Math.ceil(value * 100) / 100; // round up
-    } else {
-      return Math.floor(value * 100) / 100; // round down
-    }
-  }
+  // Money rounding is handled by utils/money.roundMoney
 
   // Fetch user discount on mount, but wait for auth.currentUser to be defined
 
@@ -99,6 +171,51 @@ const Checkout = () => {
       }, 0);
     }
   }, [stripe, elements, authLoaded, net30Approved]);
+  // Use base64 sheets and pictures directly from state, or fall back to IDB
+
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const sid = params.get('sessionId') || state?.sessionId || 'default';
+
+    const needsCanvas = !Array.isArray(state?.canvasImages) || state.canvasImages.length === 0;
+    const needsPics = !Array.isArray(state?.pictures) || state.pictures.length === 0;
+
+    if (!(needsCanvas || needsPics)) { setIdbLoaded(true); return; }
+    console.log("📦 Effective sources in Checkout:", {
+      usingCanvasFrom: (Array.isArray(state?.canvasImages) && state.canvasImages.length) ? 'state' : 'idb',
+      usingPicturesFrom: (Array.isArray(state?.pictures) && state.pictures.length) ? 'state' : 'idb',
+      canvasCount: ((Array.isArray(state?.canvasImages) && state.canvasImages.length) ? state.canvasImages : idbCanvasImages)?.length || 0,
+      pictureCount: ((Array.isArray(state?.pictures) && state.pictures.length) ? state.pictures : idbPictures)?.length || 0,
+    });
+    loadCheckoutPayload(sid)
+      .then((data) => {
+        if (!data) return;
+        console.log("📥 Checkout received from IDB:", {
+          sessionId: sid,
+          hasData: !!data,
+          canvasImagesCount: Array.isArray(data.canvasImages) ? data.canvasImages.length : 0,
+          sheetGroupsCount: Array.isArray(data.sheetGroups) ? data.sheetGroups.length : 0,
+          picturesCount: Array.isArray(data.pictures) ? data.pictures.length : 0,
+          firstCanvasUrl:
+            Array.isArray(data.canvasImages) && data.canvasImages[0]
+              ? (typeof data.canvasImages[0] === 'string'
+                ? data.canvasImages[0]
+                : (data.canvasImages[0]?.url || ''))
+              : 'none',
+          firstCanvasUrlLength:
+            Array.isArray(data.canvasImages) && data.canvasImages[0]
+              ? (typeof data.canvasImages[0] === 'string'
+                ? data.canvasImages[0].length
+                : ((data.canvasImages[0]?.url || '').length))
+              : 0
+        });
+        if (needsCanvas && Array.isArray(data.canvasImages)) setIdbCanvasImages(data.canvasImages);
+        if (needsCanvas && Array.isArray(data.sheetGroups)) setIdbSheetGroups(data.sheetGroups);
+        if (needsPics && Array.isArray(data.pictures)) setIdbPictures(data.pictures);
+      })
+      .catch((err) => console.warn('IDB load failed:', err))
+      .finally(() => setIdbLoaded(true));
+  }, []);
 
   React.useEffect(() => {
     const waitForAuth = async () => {
@@ -128,8 +245,9 @@ const Checkout = () => {
     const setupPaymentRequest = async () => {
       if (!stripe) return;
 
-      const baseTotal = state.totalCost || 0;
-      const totalWithFee = chargeStripeFee ? baseTotal * 1.03 : baseTotal;
+      const baseTotal = roundMoney(safeTotalCost || 0);
+      const feeForPr = chargeStripeFee ? roundMoney(baseTotal * 0.03) : 0;
+      const totalWithFee = roundMoney(baseTotal + feeForPr);
 
       const pr = stripe.paymentRequest({
         country: 'US',
@@ -177,85 +295,196 @@ const Checkout = () => {
 
   }, [stripe, elements]);
 
+  // Helper: convert data URL to Blob without network requests (avoids data: fetch restrictions)
+  async function dataUrlToBlob(url) {
+    try {
+      if (typeof url === 'string' && url.startsWith('data:')) {
+        const commaIdx = url.indexOf(',');
+        const header = url.substring(0, commaIdx);
+        const data = url.substring(commaIdx + 1);
+        const isBase64 = /;base64/i.test(header);
+        const mimeMatch = header.match(/^data:([^;,]+)/i);
+        const mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
+        let u8;
+        if (isBase64) {
+          const binStr = atob(data);
+          u8 = new Uint8Array(binStr.length);
+          for (let i = 0; i < binStr.length; i++) u8[i] = binStr.charCodeAt(i);
+        } else {
+          // Percent-encoded data
+          const decoded = decodeURIComponent(data);
+          u8 = new TextEncoder().encode(decoded);
+        }
+        return new Blob([u8], { type: mime });
+      }
+      // Fallback to fetch for http(s) and blob URLs
+      const resp = await fetch(url);
+      return await resp.blob();
+    } catch (e) {
+      console.error('dataUrlToBlob failed; rethrowing', e);
+      throw e;
+    }
+  }
+
+  // Helper: detect if a URL already points to Firebase Storage
+  function isFirebaseStorageUrl(u = '') {
+    if (typeof u !== 'string') return false;
+    return (
+      u.startsWith('gs://') ||
+      u.includes('firebasestorage.googleapis.com') ||
+      u.includes('storage.googleapis.com')
+    );
+  }
+
 
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (!net30Approved && (!stripe || !elements)) return;
 
     setLoading(true);
-
+    // Defer showing the upload overlay until we actually need to upload
+    setUploading(false);
+    // Use original names with IDB fallback (no *Src vars)
+    // Expand sheetGroups if provided to recover per-sheet URLs (repeated by count)
+    const expandGroups = (groups) => {
+      if (!Array.isArray(groups)) return [];
+      const out = [];
+      groups.forEach(g => {
+        const url = typeof g?.url === 'string' ? g.url : '';
+        const count = Math.max(1, Number(g?.count) || 1);
+        for (let i = 0; i < count; i++) out.push(url);
+      });
+      return out;
+    };
+    const idbExpandedFromGroups = expandGroups(idbSheetGroups);
+    const effectiveCanvasImages = (Array.isArray(canvasImages) && canvasImages.length)
+      ? canvasImages
+      : (idbCanvasImages && idbCanvasImages.length ? idbCanvasImages : idbExpandedFromGroups);
+    const effectivePictures = (Array.isArray(pictures) && pictures.length) ? pictures : idbPictures;
     const storage = getStorage();
     const userId = auth.currentUser?.uid || 'anonymous';
-    const uploadedImageURLs = [];
+    let uploadedImageURLs = [];
 
-    for (let i = 0; i < canvasImages.length; i++) {
-      const image = canvasImages[i];
-      const imageData = typeof image === 'string' ? image : image.url;
+    // ---- Fast path: if all canvases already have Firebase URLs (and DPI handled earlier), skip uploads entirely
+    const canvasUrls = (effectiveCanvasImages || []).map((img) =>
+      typeof img === 'string' ? img : (img?.url || '')
+    );
+    const allCanvasAlreadyUploaded =
+      canvasUrls.length > 0 && canvasUrls.every((u) => isFirebaseStorageUrl(u));
 
-      if (imageData.startsWith("https://") && imageData.includes("firebasestorage.googleapis.com")) {
-        uploadedImageURLs.push(imageData); // Already uploaded, just reuse URL
-        continue;
-      }
-
-      const filePath = `orders/${userId}/${Date.now()}_${i}.png`;
-      const storageRef = ref(storage, filePath);
-      let dataUrl = typeof image === 'string' ? image : image.url;
-      // Normalize to data URL
-      if (!dataUrl.startsWith('data:')) {
-        const resp = await fetch(dataUrl);
-        const blob = await resp.blob();
-        dataUrl = await new Promise(res => {
-          const reader = new FileReader();
-          reader.onload = () => res(reader.result);
-          reader.readAsDataURL(blob);
-        });
-      }
-      // Rewrite PNG to 300 DPI using change-dpi and upload
-      const newDataUrl = await changeDpiDataUrl(dataUrl, 300);
-      await uploadString(storageRef, newDataUrl, 'data_url');
-      const downloadURL = await getDownloadURL(storageRef);
-      uploadedImageURLs.push(downloadURL);
-      continue;
+    if (allCanvasAlreadyUploaded) {
+      uploadedImageURLs = canvasUrls;
+      setUploadTotal(0);
+      setUploadedCount(0);
+      setUploading(false);
+      console.log('🚀 Fast path: using existing Firebase sheet URLs; skipping uploads.', {
+        count: uploadedImageURLs.length
+      });
     }
 
-    for (let i = 0; i < pictures.length; i++) {
-      const picture = pictures[i];
-      const imageData = picture.file;
-      if (
-        imageData &&
-        imageData.startsWith("https://") &&
-        imageData.includes("firebasestorage.googleapis.com")
-      ) {
-        continue; // Already uploaded
+    // Compute how many uploads we actually need to perform (canvas + pictures)
+    const canvasUploadsNeeded = effectiveCanvasImages.reduce((count, image) => {
+      const imageData = typeof image === 'string' ? image : image?.url || '';
+      if (!imageData) return count;
+      if (isFirebaseStorageUrl(imageData)) return count;
+      return count + 1;
+    }, 0);
+    const pictureUploadsNeeded = effectivePictures.reduce((count, picture) => {
+      const imageData = picture?.file || '';
+      if (!imageData) return count;
+      if (isFirebaseStorageUrl(imageData)) return count;
+      return count + 1;
+    }, 0);
+    const totalUploadsNeeded = canvasUploadsNeeded + pictureUploadsNeeded;
+    console.log('🧮 Uploads planned:', {
+      canvasImagesProvidedBy: (Array.isArray(canvasImages) && canvasImages.length) ? 'state' : 'idb',
+      picturesProvidedBy: (Array.isArray(pictures) && pictures.length) ? 'state' : 'idb',
+      effectiveCanvasImages: Array.isArray(effectiveCanvasImages) ? effectiveCanvasImages.length : 0,
+      effectivePictures: Array.isArray(effectivePictures) ? effectivePictures.length : 0,
+      canvasUploadsNeeded,
+      pictureUploadsNeeded,
+      totalUploadsNeeded
+    });
+    setUploadTotal(totalUploadsNeeded);
+    setUploading(totalUploadsNeeded > 0);
+    setUploadedCount(0);
+
+    if (allCanvasAlreadyUploaded) {
+      console.log('🧵 Skipping canvas/picture uploads entirely; will submit existing Firebase URLs with order.');
+    }
+    if (!allCanvasAlreadyUploaded && !USE_SERVER_SHEETS) {
+      // --- Client upload path (only when explicitly enabled) ---
+      // Canvas images: change DPI client-side and upload
+      for (let i = 0; i < effectiveCanvasImages.length; i++) {
+        const image = effectiveCanvasImages[i];
+        const imageData = typeof image === 'string' ? image : (image?.url || '');
+        if (!imageData) continue;
+
+        if (imageData.startsWith('https://') && imageData.includes('firebasestorage.googleapis.com')) {
+          uploadedImageURLs.push(imageData);
+          continue;
+        }
+
+        const filePath = `orders/${userId}/${Date.now()}_${i}.png`;
+        const storageRef = ref(storage, filePath);
+
+        let dataUrl = typeof image === 'string' ? image : image.url;
+        if (!dataUrl || !dataUrl.startsWith('data:')) {
+          const resp = await fetch(dataUrl || imageData);
+          const blob = await resp.blob();
+          dataUrl = await new Promise(res => {
+            const reader = new FileReader();
+            reader.onload = () => res(reader.result);
+            reader.readAsDataURL(blob);
+          });
+        }
+
+        const newDataUrl = await changeDpiDataUrl(dataUrl, 300);
+        await uploadString(storageRef, newDataUrl, 'data_url');
+        const downloadURL = await getDownloadURL(storageRef);
+        uploadedImageURLs.push(downloadURL);
+        setUploadedCount((prev) => prev + 1);
       }
-      if (!imageData) continue;
-      const pictureName = picture.name || `${Date.now()}_${i}.png`;
-      const filePath = `pictures/${userId}/${pictureName}`;
-      const storageRef = ref(storage, filePath);
-      let dataUrl = picture.file;
-      // Normalize to data URL
-      if (!dataUrl.startsWith('data:')) {
-        const resp = await fetch(dataUrl);
-        const blob = await resp.blob();
-        dataUrl = await new Promise(res => {
-          const reader = new FileReader();
-          reader.onload = () => res(reader.result);
-          reader.readAsDataURL(blob);
-        });
+
+    }
+
+    // Pictures: upload as-is (even if canvases are already uploaded), when client pipeline is enabled
+    if (!USE_SERVER_SHEETS) {
+      const storage = getStorage();
+      for (let i = 0; i < effectivePictures.length; i++) {
+        const picture = effectivePictures[i];
+        const imageData = picture?.file;
+        if (!imageData) continue;
+        if (isFirebaseStorageUrl(imageData)) continue;
+
+        const pictureName = picture.name || `${Date.now()}_${i}.png`;
+        const filePath = `pictures/${userId}/${pictureName}`;
+        const storageRef = ref(storage, filePath);
+
+        let dataUrl = picture.file;
+        if (!String(dataUrl).startsWith('data:')) {
+          const resp = await fetch(dataUrl);
+          const blob = await resp.blob();
+          dataUrl = await new Promise(res => {
+            const reader = new FileReader();
+            reader.onload = () => res(reader.result);
+            reader.readAsDataURL(blob);
+          });
+        }
+
+        await uploadString(storageRef, dataUrl, 'data_url');
+        const downloadURL = await getDownloadURL(storageRef);
+        picture.file = downloadURL;
+        setUploadedCount((prev) => prev + 1);
       }
-      // Upload picture without metadata injection
-      await uploadString(storageRef, dataUrl, 'data_url');
-      const downloadURL = await getDownloadURL(storageRef);
-      picture.file = downloadURL;
-      continue;
+    } else {
+      console.log('Skipping client uploads: USE_SERVER_SHEETS enabled. Server will generate and upload sheets.');
     }
 
     console.log("✅ net30Approved:", net30Approved);
     if (net30Approved) {
-      // Use state.totalCost for pictureSubtotal
-
-
-      const pictureSubtotal = state.totalCost || 0;
+      // Use safeTotalCost for pictureSubtotal
+      const pictureSubtotal = safeTotalCost || 0;
       console.log("💸 Subtotal before discount:", pictureSubtotal);
 
       // Apply thousandths rounding to subtotal
@@ -274,11 +503,19 @@ const Checkout = () => {
       console.log("🧮 Net 30 Total:", localTotal);
 
       const token = await auth.currentUser.getIdToken();
+      const buildGroupsFromUrls = (urls = []) => {
+        const counts = new Map();
+        urls.forEach(u => { if (u) counts.set(u, (counts.get(u) || 0) + 1); });
+        return Array.from(counts.entries()).map(([url, quantity]) => ({ url, quantity }));
+      };
+      const effectiveGroups = (Array.isArray(idbSheetGroups) && idbSheetGroups.length)
+        ? idbSheetGroups.map(g => ({ url: g.url, quantity: Math.max(1, Number(g.count || g.quantity) || 1) }))
+        : buildGroupsFromUrls(uploadedImageURLs);
 
       const orderPayload = {
         customerId: auth.currentUser?.uid || 'unknown',
-        images: uploadedImageURLs,
-        quantity: canvasImages.length,
+        images: effectiveGroups,
+        quantity: effectiveCanvasImages.length,
         rate: costPerInch,
         subtotal: localSubtotal,
         // discount: discountPercent, // discount no longer included unless needed later
@@ -286,9 +523,12 @@ const Checkout = () => {
         amountPaid: 0,
         invoiceNumber: Date.now().toString(),
         paymentTerms: 'Net 30',
-        pictures,
+        pictures: effectivePictures,
+        // Route sheet generation per feature flag
+        generateSheetsOnServer: USE_SERVER_SHEETS,
+        idToken: token,
       };
-      console.log('Pictures array being sent to SubmitOrder:', pictures);
+      console.log('Pictures array being sent to SubmitOrder:', effectivePictures);
 
       const orderRes = await fetch('https://submitorder-7tdimhpb4a-uc.a.run.app', {
         method: 'POST',
@@ -306,14 +546,20 @@ const Checkout = () => {
         value: localTotal,
         currency: 'USD',
       });
+      // Cleanup stored checkout payload for this session
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const sid = params.get('sessionId');
+        await removeCheckoutPayload(sid);
+      } catch (_) { }
       setShowSuccessOverlay(true);
       setLoading(false);
       return;
     }
 
     try {
-      // Use state.totalCost for pictureSubtotal
-      const pictureSubtotal = state.totalCost || 0;
+      // Use safeTotalCost for pictureSubtotal
+      const pictureSubtotal = safeTotalCost || 0;
       console.log("💸 Subtotal before discount:", pictureSubtotal);
 
       // Apply thousandths rounding to subtotal
@@ -370,21 +616,33 @@ const Checkout = () => {
         throw { code: 'PAYMENT_INTENT_FAILED', message: 'Payment not confirmed' };
       }
       console.log('Bearer token:', token);
+      // Build grouped images for order payload (Stripe path)
+      const buildGroupsFromUrlsStripe = (urls = []) => {
+        const counts = new Map();
+        urls.forEach(u => { if (u) counts.set(u, (counts.get(u) || 0) + 1); });
+        return Array.from(counts.entries()).map(([url, quantity]) => ({ url, quantity }));
+      };
+      const effectiveGroups = (Array.isArray(idbSheetGroups) && idbSheetGroups.length)
+        ? idbSheetGroups.map(g => ({ url: g.url, quantity: Math.max(1, Number(g.count || g.quantity) || 1) }))
+        : buildGroupsFromUrlsStripe(uploadedImageURLs);
       // Submit order
       const orderPayload = {
         customerId: auth.currentUser?.uid || 'unknown',
-        images: uploadedImageURLs,
-        quantity: canvasImages.length,
+        images: effectiveGroups,
+        quantity: effectiveCanvasImages.length,
         rate: costPerInch,
         subtotal: localSubtotal,
         // discount: discountPercent, // discount no longer included unless needed later
         total: localTotal,
         paymentTerms: 'Stripe',
         amountPaid: localTotal,
-        pictures,
+        pictures: effectivePictures,
         invoiceNumber: Date.now().toString(),
         paymentIntentId,
-        createdAt: new Date().toISOString()
+        createdAt: new Date().toISOString(),
+        // Route sheet generation per feature flag
+        generateSheetsOnServer: USE_SERVER_SHEETS,
+        idToken: token,
       };
       const orderRes = await fetch('https://submitorder-7tdimhpb4a-uc.a.run.app', {
         method: 'POST',
@@ -401,6 +659,11 @@ const Checkout = () => {
         value: localTotal,
         currency: 'USD',
       });
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const sid = params.get('sessionId');
+        await removeCheckoutPayload(sid);
+      } catch (_) { }
       setShowSuccessOverlay(true);
       navigate('/');
     } catch (err) {
@@ -411,6 +674,7 @@ const Checkout = () => {
       setShowErrorOverlay(true);
     } finally {
       setLoading(false);
+      setUploading(false);
     }
   };
 
@@ -436,14 +700,56 @@ const Checkout = () => {
           color: 'white',
           textAlign: 'center',
         }}>
-          <Box sx={{
-            width: '16px',
-            height: '16px',
-            borderRadius: '50%',
-            backgroundColor: '#00e676',
-            marginBottom: 2,
-          }} />
+          {/* Creative loader: glowing rotating ring + shimmering logo */}
+          <Box sx={{ position: 'relative', width: 180, height: 180, mb: 2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            {/* rotating conic ring */}
+            <Box sx={{
+              position: 'absolute', inset: 0, borderRadius: '50%',
+              background: 'conic-gradient(from 0deg, rgba(148,201,64,0) 0%, rgba(148,201,64,.9) 25%, rgba(148,201,64,0) 50%, rgba(148,201,64,.9) 75%, rgba(148,201,64,0) 100%)',
+              WebkitMask: 'radial-gradient(farthest-side, transparent calc(100% - 14px), #000 0)',
+              mask: 'radial-gradient(farthest-side, transparent calc(100% - 14px), #000 0)',
+              animation: 'sodtf_spin 1.6s linear infinite',
+              filter: 'drop-shadow(0 0 12px rgba(148,201,64,0.6))'
+            }} />
+            {/* inner soft glow */}
+            <Box sx={{ position: 'absolute', inset: 18, borderRadius: '50%', background: 'radial-gradient(circle at 50% 50%, rgba(148,201,64,0.25), rgba(148,201,64,0) 60%)', filter: 'blur(8px)' }} />
+
+            {/* logo with shimmer sweep */}
+            <Box sx={{ position: 'relative', width: 120, height: 120, borderRadius: '100%', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <img src={'/logo2.png'} alt="SODTF logo" style={{ width: '80%', height: '80%', objectFit: 'contain' }} />
+              {/* shining sweep */}
+              <Box sx={{
+                position: 'absolute', top: -120, left: -60, width: '80px', height: '320px',
+                transform: 'rotate(25deg)',
+                background: 'linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,.8) 50%, rgba(255,255,255,0) 100%)',
+                mixBlendMode: 'screen',
+                animation: 'sodtf_shine 1.8s ease-in-out infinite'
+              }} />
+            </Box>
+          </Box>
+
+          {/* subtle pulsing dots under the loader */}
+          <Box sx={{ display: 'flex', gap: 1, mb: 1 }}>
+            <Box sx={{ width: 8, height: 8, borderRadius: '50%', background: '#94C940', animation: 'sodtf_pulse 1.2s ease-in-out infinite', animationDelay: '0s' }} />
+            <Box sx={{ width: 8, height: 8, borderRadius: '50%', background: '#94C940', animation: 'sodtf_pulse 1.2s ease-in-out infinite', animationDelay: '.2s' }} />
+            <Box sx={{ width: 8, height: 8, borderRadius: '50%', background: '#94C940', animation: 'sodtf_pulse 1.2s ease-in-out infinite', animationDelay: '.4s' }} />
+          </Box>
+
+          {/* keyframes for loader animations */}
+          <style>{`
+@keyframes sodtf_spin { to { transform: rotate(360deg); } }
+@keyframes sodtf_pulse { 0%,100% { opacity:.45; transform: scale(1); } 50% { opacity:1; transform: scale(1.06); } }
+@keyframes sodtf_shine { 0% { transform: translateX(-140px) rotate(25deg); } 100% { transform: translateX(250px) rotate(25deg); } }
+`}</style>
           <Typography variant="h6">Processing, please do not close the tab.</Typography>
+          <Typography variant="h6">This may take a while depending on how many images you have.</Typography>
+          {uploading && (
+            <Box sx={{ mt: 3 }}>
+              <Typography variant="body1">
+                Uploading canvases: {uploadedCount} / {uploadTotal}
+              </Typography>
+            </Box>
+          )}
         </Box>
       )}
       {showSuccessOverlay && (
@@ -582,9 +888,9 @@ const Checkout = () => {
             const sessionId = params.get('sessionId');
             navigate(`/dtf-sheet-builder?sessionId=${encodeURIComponent(sessionId)}`, {
               state: {
-                sessionId: state.sessionId,
-                pictures: pictures,
-                canvasImages: canvasImages
+                sessionId: sessionIdFromState,
+                pictures: (Array.isArray(pictures) && pictures.length) ? pictures : idbPictures,
+                canvasImages: (Array.isArray(canvasImages) && canvasImages.length) ? canvasImages : idbCanvasImages
               }
             });
           }}
@@ -619,19 +925,27 @@ const Checkout = () => {
               justifyContent: 'space-between',
               fontSize: '1.3rem' // space the content & the button apart
             }}>
-              <p>Total pictures: {pictures.reduce((acc, pic) => acc + (pic.quantity || 1), 0)}</p>
+              <p>
+                Total pictures: {((Array.isArray(pictures) && pictures.length) ? pictures : idbPictures)
+                  .reduce((acc, pic) => acc + (pic.quantity || 1), 0)}
+              </p>
               <p>
                 Cost per Square Inch: ${costPerInch.toFixed(2)}
               </p>
               {chargeStripeFee && (
-                <p>Stripe Fee: ${roundMoney(state.totalCost * 0.03).toFixed(2)}</p>
+                <p>Stripe Fee: ${roundMoney((roundMoney(safeTotalCost) * 0.03)).toFixed(2)}</p>
               )}
 
               <Box>
                 <hr width="50%" />
               </Box>
               <Typography variant="h6">
-                Total Cost: ${(state.totalCost * (chargeStripeFee ? 1.03 : 1)).toFixed(2)}
+                {(() => {
+                  const subtotalDisp = roundMoney(safeTotalCost);
+                  const feeDisp = chargeStripeFee ? roundMoney(subtotalDisp * 0.03) : 0;
+                  const totalDisp = roundMoney(subtotalDisp + feeDisp);
+                  return `Total Cost: $${totalDisp.toFixed(2)}`;
+                })()}
               </Typography>
 
               <Box sx={{ mt: 5 /* optional gap */ }}>
@@ -661,16 +975,17 @@ const Checkout = () => {
 
               {showPreviews && (
                 <Box sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', gap: 2 }}>
-                  {canvasImages.length > 0 ? (
-                    canvasImages.map((img, index) => {
-                      const imageUrl = typeof img === 'string' ? img : img.url;
+                  {((Array.isArray(canvasImages) && canvasImages.length) ? canvasImages : idbCanvasImages).length > 0 ? (
+                    ((Array.isArray(canvasImages) && canvasImages.length) ? canvasImages : idbCanvasImages).map((img, index) => {
+                      const originalUrl = typeof img === 'string' ? img : img.url;
+                      const displayUrl = (previewObjectUrls && previewObjectUrls[index]) ? previewObjectUrls[index] : originalUrl;
                       return (
                         <Box key={index} sx={{ width: 'calc(33.33% - 16px)', minWidth: 180 }}>
                           <img
-                            src={imageUrl}
+                            src={displayUrl}
                             alt={`Canvas Preview ${index + 1}`}
                             style={{ width: '100%', height: 'auto', border: '1px dashed #23232346', cursor: 'pointer' }}
-                            onClick={() => setEnlargedPreview(imageUrl)}
+                            onClick={() => setEnlargedPreview(displayUrl)}
                           />
                         </Box>
                       );
@@ -816,7 +1131,7 @@ const Checkout = () => {
                     variant="contained"
                     color="primary"
                     type="submit"
-                    disabled={loading}
+                    disabled={loading || uploading || !idbLoaded}
                     onClick={handleSubmit}
                     sx={{
                       backgroundColor: '#94C940',
@@ -838,7 +1153,7 @@ const Checkout = () => {
           )}
         </Grid>
       </Box>
-    </div >
+    </div>
   );
 };
 

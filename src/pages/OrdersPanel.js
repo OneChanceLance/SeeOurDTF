@@ -3,42 +3,28 @@ import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "../firebase";
 import JSZip from "jszip";
 import { saveAs } from "file-saver";
-import {
-  Card,
-  CardContent,
-  Typography,
-  Box,
-  Accordion,
-  AccordionSummary,
-  AccordionDetails,
-  TextField,
-  MenuItem,
-  IconButton,
-  Button,
-  Chip,
-} from "@mui/material";
-import CircularProgress from "@mui/material/CircularProgress";
 import { doc, getDoc, updateDoc, deleteDoc } from "firebase/firestore";
 import { db } from "../firebase";
 import OrderCard from "../components/Orders/orderCard"; // adjust path as needed
 import OrderDetails from "../components/Orders/orderDetails";
-import Pagination from "@mui/material/Pagination";
 import "./ordersPanel.scss";
 
 function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
   const [orderStatusUpdates, setOrderStatusUpdates] = useState({});
   const [userDetails, setUserDetails] = useState({});
   const [previewToggles, setPreviewToggles] = useState({});
-
+  const [tab, setTab] = useState('All');
   // Search
   const [searchTerm, setSearchTerm] = useState('');
-
   const [sortDirection, setSortDirection] = useState("asc");
-
   const [searchBy, setSearchBy] = useState(""); // 'name' | 'orderId' | 'imageName' | 'all'
   const [activeOrder, setActiveOrder] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
 
+  const [selectedOrders, setSelectedOrders] = useState(new Set());
+
+  // Helper to validate Firestore doc IDs
+  const isValidDocId = (id) => typeof id === 'string' && id.trim() !== '' && !id.includes('/');
 
   const togglePreview = (orderId) => {
     setPreviewToggles((prev) => ({
@@ -55,10 +41,20 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
 
   const handleDownloadAll = async (order) => {
     const zip = new JSZip();
-    const customerId = order.customerId;
-    const docRef = doc(db, "users", customerId);
-    const docSnap = await getDoc(docRef);
-    const userData = docSnap.exists() ? docSnap.data() : {};
+    const customerIdRaw = order.customerId;
+    const customerId = String(customerIdRaw ?? '').trim();
+    let userData = {};
+    if (isValidDocId(customerId)) {
+      try {
+        const docRef = doc(db, 'users', customerId);
+        const docSnap = await getDoc(docRef);
+        userData = docSnap.exists() ? docSnap.data() : {};
+      } catch (e) {
+        console.warn('Failed to fetch user for customerId', customerId, e);
+      }
+    } else {
+      console.warn('Skipping invalid customerId for order', order?.id, customerIdRaw);
+    }
     const folderName = userData.freshbooksClientId?.organization || userData.lastName || "order";
     const folder = zip.folder(folderName);
 
@@ -84,24 +80,32 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
       if (!user) return;
       const fetchUsers = async () => {
         const newUserDetails = { ...userDetails };
-        const missingCustomerIds = orders
-          .map((order) => order.customerId)
-          .filter((id, i, arr) => !newUserDetails[id] && arr.indexOf(id) === i); // unique and missing only
+        // Normalize, validate, and de-duplicate customer IDs
+        const uniqueIds = Array.from(
+          new Set(
+            orders
+              .map((o) => o.customerId)
+              .filter((id) => id !== null && id !== undefined)
+              .map((id) => String(id).trim())
+              .filter((id) => isValidDocId(id))
+          )
+        ).filter((id) => !newUserDetails[id]);
 
-        const userFetches = missingCustomerIds.map(async (id) => {
-          const docRef = doc(db, "users", id);
-          const docSnap = await getDoc(docRef);
-          return {
-            id,
-            data: docSnap.exists() ? docSnap.data() : { firstName: "Loading", lastName: "" }
-          };
+        if (!uniqueIds.length) return;
+
+        const userFetches = uniqueIds.map(async (id) => {
+          try {
+            const docRef = doc(db, 'users', id);
+            const docSnap = await getDoc(docRef);
+            return { id, data: docSnap.exists() ? docSnap.data() : {} };
+          } catch (err) {
+            console.warn('User doc fetch failed for id', id, err);
+            return { id, data: {} };
+          }
         });
 
         const results = await Promise.all(userFetches);
-        results.forEach(({ id, data }) => {
-          newUserDetails[id] = data;
-        });
-
+        results.forEach(({ id, data }) => { newUserDetails[id] = data; });
         setUserDetails(newUserDetails);
       };
       if (orders.length > 0) fetchUsers();
@@ -126,6 +130,16 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
       initialStatuses[order.id] = order.status;
     });
     setOrderStatusUpdates(initialStatuses);
+  }, [orders]);
+
+  useEffect(() => {
+    // Remove selections that are no longer present in the orders list
+    const ids = new Set(orders.map(o => o.id));
+    setSelectedOrders(prev => {
+      const next = new Set();
+      prev.forEach(id => { if (ids.has(id)) next.add(id); });
+      return next;
+    });
   }, [orders]);
 
   // Detect any pending orders older than 2 days
@@ -154,7 +168,6 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
   };
 
   const getImageName = (img) => {
-    // Accepts either a string URL or an object like { url, name }
     if (!img) return "";
     if (typeof img === "string") {
       try {
@@ -195,7 +208,6 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
       ? order.pictures.some((img) => getImageName(img).includes(s))
       : false;
 
-    // Respect the searchBy mode: only include the relevant label(s)
     const pushIf = (cond, text) => cond && labels.push(text);
     if (searchBy === "name") {
       pushIf(hasName, "Has matching name");
@@ -203,7 +215,7 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
       pushIf(hasOrderId, "Has matching order ID");
     } else if (searchBy === "imageName") {
       pushIf(hasImageName, "Has matching picture name");
-    } else { // "all"
+    } else {
       pushIf(hasName, "Has matching name");
       pushIf(hasOrderId, "Has matching order ID");
       pushIf(hasImageName, "Has matching picture name");
@@ -212,82 +224,122 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
     return labels;
   };
 
+  const getFilteredOrders = () => {
+    const filteredOrders = orders
+      .filter((order) => {
+        const search = searchTerm.toLowerCase().trim();
+        const user = userDetails[order.customerId];
+        const fullName = user ? `${user.firstName || ''} ${user.lastName || ''}`.toLowerCase() : '';
+        const companyName = user && user.freshbooksClientId?.organization ? String(user.freshbooksClientId.organization).toLowerCase() : '';
+        const orderId = order.id?.toString().toLowerCase() ?? '';
+        const matchesName = fullName.includes(search) || companyName.includes(search);
+        const matchesOrderId = orderId.includes(search);
+        const matchesImageName = Array.isArray(order.pictures) ? order.pictures.some((img) => {
+          const str = typeof img === 'string' ? img : (img?.name || img?.url || '');
+          return String(str).toLowerCase().includes(search);
+        }) : false;
+        const baseMatch = !search ? true : (searchBy === 'name' ? matchesName : searchBy === 'orderId' ? matchesOrderId : (matchesName || matchesOrderId || matchesImageName));
+
+        const status = String(order.status || '').toLowerCase();
+        const tabMatch = tab === 'Unfulfilled' ? status !== 'completed' : true;
+
+        const statusValues = ['pending', 'downloaded', 'inprogress', 'completed', 'cancelled'];
+        const statusFilterActive = searchBy === 'status' && statusValues.includes(String(sortDirection).toLowerCase());
+        const matchesStatus = statusFilterActive ? status === String(sortDirection).toLowerCase() : true;
+
+        return baseMatch && tabMatch && matchesStatus;
+      })
+      .sort((a, b) => {
+        const aDate = a.createdAt?.toDate?.() ?? new Date(a.createdAt);
+        const bDate = b.createdAt?.toDate?.() ?? new Date(b.createdAt);
+        return bDate - aDate;
+      });
+    return filteredOrders;
+  };
+
+  const toggleSelectOrder = (orderId, checked) => {
+    setSelectedOrders(prev => {
+      const next = new Set(prev);
+      if (checked) next.add(orderId); else next.delete(orderId);
+      return next;
+    });
+  };
+
+  const selectAllFiltered = (checked) => {
+    const filtered = getFilteredOrders();
+    setSelectedOrders(prev => {
+      if (!checked) return new Set();
+      const next = new Set(prev);
+      filtered.forEach(o => next.add(o.id));
+      return next;
+    });
+  };
+
+  const handleDeleteSelected = async () => {
+    const ids = Array.from(selectedOrders);
+    if (!ids.length) {
+      alert('No orders selected.');
+      return;
+    }
+    const ok = window.confirm(`Delete ${ids.length} selected order${ids.length > 1 ? 's' : ''}? This cannot be undone.`);
+    if (!ok) return;
+    try {
+      await Promise.all(ids.map(id => deleteDoc(doc(db, 'orders', id))));
+      setSelectedOrders(new Set());
+      await fetchOrders?.();
+      console.log(`🗑️ Deleted ${ids.length} order(s).`);
+    } catch (err) {
+      console.error('Bulk delete failed:', err);
+      alert('Failed to delete some orders. Check console for details.');
+    }
+  };
+
   return (
-    <Box sx={{ position: 'relative', height: '100%' }}>
-      <Box sx={{ display: 'flex', transition: 'transform 0.5s ease' }}>
-        {/* Order list */}
-        <Box
-          sx={{
-            width: '-webkit-fill-available',
-            paddingRight: 5,
-          }}
-        >
-
-
-          {stalePendingOrders.length > 0 && (
-            <Box
-              sx={{
-                mt: 1.5,
-                mb: 1.5,
-                px: 2,
-                py: 1,
-                borderRadius: 1,
-                backgroundColor: "#FFF7ED", // light amber
-                border: "1px solid #FDBA74",
-              }}
-            >
-              <Typography variant="body2" sx={{ color: "#9A3412", fontWeight: 600 }}>
-                ⚠️ {stalePendingOrders.length} pending order{stalePendingOrders.length === 1 ? "" : "s"} older than 2 days.
-              </Typography>
-            </Box>
-          )}
-          <div className="searchHeader">
-            <button
-              color="primary"
-              onClick={fetchOrders}
-              className="refresh"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" x="0px" y="0px" width="100" height="100" viewBox="0 0 30 30">
-                <path d="M 15 3 C 12.031398 3 9.3028202 4.0834384 7.2070312 5.875 A 1.0001 1.0001 0 1 0 8.5058594 7.3945312 C 10.25407 5.9000929 12.516602 5 15 5 C 20.19656 5 24.450989 8.9379267 24.951172 14 L 22 14 L 26 20 L 30 14 L 26.949219 14 C 26.437925 7.8516588 21.277839 3 15 3 z M 4 10 L 0 16 L 3.0507812 16 C 3.562075 22.148341 8.7221607 27 15 27 C 17.968602 27 20.69718 25.916562 22.792969 24.125 A 1.0001 1.0001 0 1 0 21.494141 22.605469 C 19.74593 24.099907 17.483398 25 15 25 C 9.80344 25 5.5490109 21.062074 5.0488281 16 L 8 16 L 4 10 z"></path>
-              </svg>
-              REFRESH
+    <div className="op-page">
+      <div className="op-shell">
+        <header className="op-header">
+          <h1>Orders</h1>
+          <div className="op-header__right">
+            <button className="op-btn">Export</button>
+            <button className="op-btn" onClick={handleDeleteSelected} disabled={selectedOrders.size === 0}>
+              More actions{selectedOrders.size ? ` • Delete (${selectedOrders.size})` : ''}
             </button>
-            <input
-              className="search"
-              label="Search"
-              placeholder="Search"
-              value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setCurrentPage(1);
-              }}
-            />
+            <button className="op-btn op-btn--primary">Create order</button>
+          </div>
+        </header>
+
+        <div className="op-tabs">
+          {['All', 'Unfulfilled', 'Unpaid', 'Open', 'Closed'].map((t) => (
+            <button key={t} className={`op-tab ${tab === t ? 'is-active' : ''}`} onClick={() => setTab(t)}>{t}</button>
+          ))}
+          <button className="op-tab op-tab--add">+ Add</button>
+        </div>
+
+        <div className="op-toolbar">
+          <div className="op-toolbar__left">
+            <button onClick={fetchOrders} className="op-btn op-btn--ghost">Refresh</button>
+            <div className="op-search">
+              <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 5 1.5-1.5-5-5zM9.5 14C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z" /></svg>
+              <input
+                placeholder="Search"
+                value={searchTerm}
+                onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
+              />
+            </div>
+          </div>
+          <div className="op-toolbar__right">
             <select
-              className="search"
               value={searchBy}
-              onChange={(e) => {
-                const val = e.target.value;
-                setSearchBy(val);
-                setSortDirection(val === "status" ? "pending" : "asc");
-              }}
+              onChange={(e) => { const val = e.target.value; setSearchBy(val); setSortDirection(val === 'status' ? 'pending' : 'asc'); }}
             >
               <option value="">Filter by...</option>
               <option value="orderId">Order ID</option>
               <option value="name">Name</option>
               <option value="status">Status</option>
             </select>
-            {searchBy && searchBy !== "name" && (
-              <select
-                className="search second-filter"
-                value={sortDirection}
-                onChange={(e) => setSortDirection(e.target.value)}
-              >
-                {searchBy === "lastGenerated" ? (
-                  <>
-                    <option value="desc">Newest</option>
-                    <option value="asc">Oldest</option>
-                  </>
-                ) : searchBy === "status" ? (
+            {searchBy && searchBy !== 'name' && (
+              <select className="second-filter" value={sortDirection} onChange={(e) => setSortDirection(e.target.value)}>
+                {searchBy === 'status' ? (
                   <>
                     <option value="pending">Pending</option>
                     <option value="downloaded">Downloaded</option>
@@ -295,159 +347,95 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
                     <option value="completed">Completed</option>
                     <option value="cancelled">Cancelled</option>
                   </>
-                ) : (<>
-                  <option value="asc">Ascending</option>
-                  <option value="desc">Descending</option>
-                </>)}
+                ) : (
+                  <>
+                    <option value="asc">Ascending</option>
+                    <option value="desc">Descending</option>
+                  </>
+                )}
               </select>
             )}
           </div>
+        </div>
 
+        {/* content area: list OR details */}
+        {!activeOrder ? (
+          (() => {
+            const filteredOrders = getFilteredOrders();
+            const itemsPerPage = 20;
+            const totalPages = Math.ceil(filteredOrders.length / itemsPerPage) || 1;
+            const page = Math.min(currentPage, totalPages);
+            const paginated = filteredOrders.slice((page - 1) * itemsPerPage, page * itemsPerPage);
 
-          {orders.length === 0 ? (
-            <p>No Orders</p>
-          ) : (
-            <Box sx={{ maxHeight: "60vh", overflowY: "auto", pr: 1 }}>
-              {(() => {
-                const filteredOrders = orders
-                  .filter((order) => {
-                    const search = searchTerm.toLowerCase().trim();
-                    if (!search) {
-                      // When search is empty, still allow status filtering below
-                    }
+            const allFilteredSelected = filteredOrders.length > 0 && filteredOrders.every(o => selectedOrders.has(o.id));
 
-                    const user = userDetails[order.customerId];
-                    const fullName = user
-                      ? `${user.firstName || ""} ${user.lastName || ""}`.toLowerCase()
-                      : "";
-                    const companyName = user && user.freshbooksClientId?.organization
-                      ? String(user.freshbooksClientId.organization).toLowerCase()
-                      : "";
-                    const orderId = order.id?.toString().toLowerCase() ?? "";
+            return (
+              <div className="op-table">
+                <div className="op-head">
+                  <div className="op-cell op-cell--check">
+                    <input
+                      type="checkbox"
+                      aria-label="select all"
+                      checked={allFilteredSelected}
+                      onChange={(e) => selectAllFiltered(e.target.checked)}
+                    />
+                  </div>
+                  <div className="op-cell op-cell--order">Order</div>
+                  <div className="op-cell op-cell--date">Date</div>
+                  <div className="op-cell op-cell--customer">Customer</div>
+                  <div className="op-cell op-cell--total">Total</div>
+                  <div className="op-cell op-cell--items">Items</div>
+                  <div className="op-cell op-cell--fulfillment">Fulfilment</div>
+                  <div className="op-cell op-cell--action">Action</div>
+                </div>
 
-                    const matchesName = fullName.includes(search) || companyName.includes(search);
-                    const matchesOrderId = orderId.includes(search);
-                    const matchesImageName = Array.isArray(order.pictures)
-                      ? order.pictures.some((img) => getImageName(img).includes(search))
-                      : false;
+                {paginated.map((order) => {
+                  const user = userDetails[order.customerId];
+                  const customerName =
+                    user?.freshbooksClientId?.organization || `${user?.firstName || ''} ${user?.lastName || ''}`.trim() || 'Unnamed Customer';
+                  const createdAt = order.createdAt?.toDate?.() || new Date(order.createdAt);
+                  const selected = selectedOrders.has(order.id);
+                  return (
+                    <OrderCard
+                      key={order.id}
+                      order={{
+                        ...order, customerName, createdAt,
+                        avatarUrl: (user && (user.profileImageURL || user.profileImageUrl || user.photoURL)) || null,
+                      }}
+                      selected={selected}
+                      onSelectChange={(checked) => toggleSelectOrder(order.id, checked)}
+                      onClick={() => setActiveOrder({ ...order, customerName, customerData: userDetails[order.customerId] })}
+                    />
+                  );
+                })}
 
-                    // Base match from the selected searchBy mode
-                    const baseMatch = (() => {
-                      if (!search) return true; // show all when search box is empty (before status filter)
-                      switch (searchBy) {
-                        case "name":
-                          return matchesName;
-                        case "orderId":
-                          return matchesOrderId;
-                        case "imageName":
-                          return matchesImageName;
-                        case "all":
-                        default:
-                          return matchesName || matchesOrderId || matchesImageName;
-                      }
-                    })();
-
-                    // If filtering by status, only include orders with the selected status
-                    const statusValues = ["pending", "downloaded", "inProgress", "completed", "cancelled"]; // allowed values in UI
-                    const statusFilterActive = searchBy === "status" && statusValues.includes(sortDirection);
-                    const matchesStatus = statusFilterActive
-                      ? String(order.status || "").toLowerCase() === sortDirection.toLowerCase()
-                      : true;
-
-                    return baseMatch && matchesStatus;
-                  })
-                  .sort((a, b) => {
-                    const aDate = a.createdAt?.toDate?.() ?? new Date(a.createdAt);
-                    const bDate = b.createdAt?.toDate?.() ?? new Date(b.createdAt);
-                    return bDate - aDate;
-                  });
-
-                const itemsPerPage = 15;
-                const totalPages = Math.ceil(filteredOrders.length / itemsPerPage);
-                const paginatedOrders = filteredOrders.slice(
-                  (currentPage - 1) * itemsPerPage,
-                  currentPage * itemsPerPage
-                );
-
-                return (
-                  <>
-                    {filteredOrders.length === 0 && (
-                      <Typography variant="body2" sx={{ textAlign: "center", mt: 2 }}>
-                        No Orders Found
-                      </Typography>
-                    )}
-                    {filteredOrders.length > 0 && paginatedOrders.map((order) => {
-                      if (!order || !order.id) {
-                        console.warn("Missing order or _id:", order);
-                        return null;
-                      }
-
-                      const user = userDetails[order.customerId];
-                      const customerName =
-                        user?.freshbooksClientId?.organization ||
-                        `${user?.firstName || ""} ${user?.lastName || ""}`.trim() ||
-                        "Unnamed Customer";
-                      const imageCount = order.images?.length || 0;
-                      const createdAt = order.createdAt?.toDate?.() || new Date(order.createdAt);
-
-                      return (
-                        <OrderCard
-                          key={order.id}
-                          order={{
-                            id: order.id,
-                            customerName,
-                            images: order.images,
-                            createdAt,
-                            status: order.status,
-                          }}
-                          matchLabels={getMatchLabels(order)}
-                          onClick={() =>
-                            setActiveOrder({
-                              ...order,
-                              customerName,
-                              customerData: userDetails[order.customerId],
-                            })
-                          }
-                        />
-                      );
-                    })}
-                    {filteredOrders.length > 0 && (
-                      <Box sx={{ display: "flex", justifyContent: "center", mt: 2 }}>
-                        <Pagination
-                          count={totalPages}
-                          page={currentPage}
-                          onChange={(e, value) => setCurrentPage(value)}
-                          color="primary"
-                        />
-                      </Box>
-                    )}
-                  </>
-                )
-              })()}
-            </Box>
-          )}
-        </Box>
-        {/* Order details panel */}
-
-      </Box>
-      {
-        activeOrder ? (
+                <div className="op-pagination">
+                  {Array.from({ length: totalPages }, (_, i) => (
+                    <button key={i} className={page === i + 1 ? 'active' : ''} onClick={() => setCurrentPage(i + 1)}>
+                      {i + 1}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()
+        ) : (
           userDetails[activeOrder.customerId] ? (
-            <OrderDetails
-              selectedOrder={activeOrder}
-              onBack={() => setActiveOrder(null)}
-              handleStatusChange={handleStatusChange}
-              currentStatus={orderStatusUpdates[activeOrder.id]}
-              customerData={userDetails[activeOrder.customerId]}
-            />
+            <div className="order-details-container">
+              <OrderDetails
+                selectedOrder={activeOrder}
+                onBack={() => setActiveOrder(null)}
+                handleStatusChange={handleStatusChange}
+                currentStatus={orderStatusUpdates[activeOrder.id]}
+                customerData={userDetails[activeOrder.customerId]}
+              />
+            </div>
           ) : (
-            <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "300px", width: "auto" }}>
-              <CircularProgress sx={{ color: "#94C940" }} />
-            </Box>
+            <div className="loading-container">Loading...</div>
           )
-        ) : null
-      }
-    </Box >
+        )}
+      </div>
+    </div>
   );
 }
 
