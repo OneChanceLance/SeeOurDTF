@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo, useCallback } from "react";
 import {
   collection,
   addDoc,
@@ -25,7 +25,22 @@ import {
 import { roundMoney, roundSize } from "../../utils/money";
 import { MaxRectsPacker } from "maxrects-packer";
 import { DPI, SHEET_WIDTH_IN, SHEET_HEIGHT_IN } from "../../config/dtfConfig";
+
 import { changeDpiDataUrl } from "changedpi";
+
+// --- helpers for Firebase Storage URLs/paths ---
+const isHttpUrl = (u) => /^https?:\/\//i.test(String(u || ""));
+const extractStoragePath = (downloadUrl) => {
+  try {
+    const s = String(downloadUrl);
+    // handle both firebasestorage.googleapis.com and firebasestorage.app
+    const m = s.match(/\/(?:o)\/([^?]+)\?/);
+    if (!m || !m[1]) return null;
+    return decodeURIComponent(m[1]); // e.g. orders/uid/orderId/file.png
+  } catch (_) {
+    return null;
+  }
+};
 
 export default function OrderDetails({
   selectedOrder,
@@ -62,14 +77,10 @@ export default function OrderDetails({
     );
   }, [selectedOrder?.id]);
 
-  // Prefer server-provided sheetGroups when available; otherwise, fall back to images
-  const canvasEntries = useMemo(() => {
-    const groups = Array.isArray(selectedOrder?.sheetGroups)
-      ? selectedOrder.sheetGroups
-      : [];
-
-    if (groups.length) {
-      return groups.map((g) => ({
+  const mapSourcesToCanvasEntries = useCallback((sheetGroups, images) => {
+    const groupsArray = Array.isArray(sheetGroups) ? sheetGroups : [];
+    if (groupsArray.length) {
+      return groupsArray.map((g) => ({
         url: typeof g === "string" ? g : g?.url || "",
         quantity: Math.max(
           1,
@@ -77,19 +88,33 @@ export default function OrderDetails({
         ),
       }));
     }
-
-    const imgs = Array.isArray(selectedOrder?.images)
-      ? selectedOrder.images
-      : [];
-
-    return imgs.map((it) => ({
+    const imgsArray = Array.isArray(images) ? images : [];
+    return imgsArray.map((it) => ({
       url: typeof it === "string" ? it : it?.url || "",
       quantity: Math.max(
         1,
         Number((typeof it === "object" && (it.quantity ?? it.count)) ?? 1)
       ),
     }));
-  }, [selectedOrder?.sheetGroups, selectedOrder?.images]);
+  }, []);
+
+  const [canvasEntries, setCanvasEntries] = useState(() =>
+    mapSourcesToCanvasEntries(selectedOrder?.sheetGroups, selectedOrder?.images)
+  );
+
+  useEffect(() => {
+    setCanvasEntries(
+      mapSourcesToCanvasEntries(
+        selectedOrder?.sheetGroups,
+        selectedOrder?.images
+      )
+    );
+  }, [
+    selectedOrder?.id,
+    selectedOrder?.sheetGroups,
+    selectedOrder?.images,
+    mapSourcesToCanvasEntries,
+  ]);
   useEffect(() => {
     setInternalNotes(
       Array.isArray(selectedOrder?.internalNotes)
@@ -158,21 +183,81 @@ export default function OrderDetails({
         const w = imgEl.naturalWidth || imgEl.width;
         const h = imgEl.naturalHeight || imgEl.height;
         if (!w || !h) return { changed: false };
-        const c = document.createElement('canvas'); c.width = w; c.height = h;
-        const x = c.getContext('2d'); x.drawImage(imgEl, 0, 0);
+        const c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        const x = c.getContext("2d");
+        x.drawImage(imgEl, 0, 0);
         const { data } = x.getImageData(0, 0, w, h);
-        let top = 0, left = 0, right = w - 1, bottom = h - 1;
+        let top = 0,
+          left = 0,
+          right = w - 1,
+          bottom = h - 1;
         const isOpaqueAt = (px) => data[px + 3] > alphaThreshold;
-        for (; top <= bottom; top++) { let f=false; const row=top*w*4; for (let col=0; col<w; col++){ if(isOpaqueAt(row+col*4)){ f=true; break;} } if(f) break; }
-        for (; bottom >= top; bottom--) { let f=false; const row=bottom*w*4; for (let col=0; col<w; col++){ if(isOpaqueAt(row+col*4)){ f=true; break;} } if(f) break; }
-        for (; left <= right; left++) { let f=false; for(let row=top; row<=bottom; row++){ const px=row*w*4+left*4; if(isOpaqueAt(px)){ f=true; break; } } if(f) break; }
-        for (; right >= left; right--) { let f=false; for(let row=top; row<=bottom; row++){ const px=row*w*4+right*4; if(isOpaqueAt(px)){ f=true; break; } } if(f) break; }
-        const cropW = Math.max(0, right-left+1); const cropH = Math.max(0, bottom-top+1);
-        if (cropW <= 0 || cropH <= 0 || (cropW === w && cropH === h)) return { changed: false };
-        const out = document.createElement('canvas'); out.width = cropW; out.height = cropH;
-        out.getContext('2d').drawImage(c, left, top, cropW, cropH, 0, 0, cropW, cropH);
-        return { changed: true, canvas: out, ratioX: cropW / w, ratioY: cropH / h };
-      } catch (e) { console.warn('OrderDetails trim failed', e); return { changed: false }; }
+        for (; top <= bottom; top++) {
+          let f = false;
+          const row = top * w * 4;
+          for (let col = 0; col < w; col++) {
+            if (isOpaqueAt(row + col * 4)) {
+              f = true;
+              break;
+            }
+          }
+          if (f) break;
+        }
+        for (; bottom >= top; bottom--) {
+          let f = false;
+          const row = bottom * w * 4;
+          for (let col = 0; col < w; col++) {
+            if (isOpaqueAt(row + col * 4)) {
+              f = true;
+              break;
+            }
+          }
+          if (f) break;
+        }
+        for (; left <= right; left++) {
+          let f = false;
+          for (let row = top; row <= bottom; row++) {
+            const px = row * w * 4 + left * 4;
+            if (isOpaqueAt(px)) {
+              f = true;
+              break;
+            }
+          }
+          if (f) break;
+        }
+        for (; right >= left; right--) {
+          let f = false;
+          for (let row = top; row <= bottom; row++) {
+            const px = row * w * 4 + right * 4;
+            if (isOpaqueAt(px)) {
+              f = true;
+              break;
+            }
+          }
+          if (f) break;
+        }
+        const cropW = Math.max(0, right - left + 1);
+        const cropH = Math.max(0, bottom - top + 1);
+        if (cropW <= 0 || cropH <= 0 || (cropW === w && cropH === h))
+          return { changed: false };
+        const out = document.createElement("canvas");
+        out.width = cropW;
+        out.height = cropH;
+        out
+          .getContext("2d")
+          .drawImage(c, left, top, cropW, cropH, 0, 0, cropW, cropH);
+        return {
+          changed: true,
+          canvas: out,
+          ratioX: cropW / w,
+          ratioY: cropH / h,
+        };
+      } catch (e) {
+        console.warn("OrderDetails trim failed", e);
+        return { changed: false };
+      }
     };
     // Preload images
     await Promise.all(
@@ -221,8 +306,12 @@ export default function OrderDetails({
 
     // Pack
     const rects = instances.map((p, i) => ({
-      width: Math.round((Number(p.base.widthIn) || 0) * (p.trim?.ratioX || 1) * DPI),
-      height: Math.round((Number(p.base.heightIn) || 0) * (p.trim?.ratioY || 1) * DPI),
+      width: Math.round(
+        (Number(p.base.widthIn) || 0) * (p.trim?.ratioX || 1) * DPI
+      ),
+      height: Math.round(
+        (Number(p.base.heightIn) || 0) * (p.trim?.ratioY || 1) * DPI
+      ),
       data: { idx: i },
     }));
     const packer = new MaxRectsPacker(
@@ -246,7 +335,10 @@ export default function OrderDetails({
       const x = c.getContext("2d");
       for (const r of bin.rects) {
         const p = instances[r.data.idx];
-        const el = (p.trim && p.trim.changed && p.trim.canvas) ? p.trim.canvas : (p.base && p.base.__imageEl);
+        const el =
+          p.trim && p.trim.changed && p.trim.canvas
+            ? p.trim.canvas
+            : p.base && p.base.__imageEl;
         if (!el) continue;
         const w = r.width,
           h = r.height;
@@ -260,7 +352,10 @@ export default function OrderDetails({
           x.drawImage(el, r.x + MARGIN_PX, r.y + MARGIN_PX, w, h);
         }
       }
-      const contentMaxY = bin.rects.reduce((m, r) => Math.max(m, r.y + r.height), 0);
+      const contentMaxY = bin.rects.reduce(
+        (m, r) => Math.max(m, r.y + r.height),
+        0
+      );
       const maxY = Math.min(PAGE_HEIGHT, MARGIN_PX + contentMaxY + MARGIN_PX);
       const trimmed = document.createElement("canvas");
       trimmed.width = c.width;
@@ -285,7 +380,9 @@ export default function OrderDetails({
       }
     }
     if (croppedCount > 0) {
-      setCropToast(`Whitespace cropped automatically on ${croppedCount} image${croppedCount > 1 ? 's' : ''}.`);
+      setCropToast(
+        `Whitespace cropped automatically on ${croppedCount} image${croppedCount > 1 ? "s" : ""}.`
+      );
       setTimeout(() => setCropToast(""), 2500);
     }
     return dataUrls;
@@ -310,19 +407,37 @@ export default function OrderDetails({
         return;
       }
 
+      // 1b) Dedupe identical sheet renders so we upload each layout once
+      const sheetCounts = new Map();
+      const uniqueSheets = [];
+      dataUrls.forEach((dataUrl) => {
+        if (!dataUrl) return;
+        const key = String(dataUrl);
+        const nextCount = (sheetCounts.get(key) || 0) + 1;
+        sheetCounts.set(key, nextCount);
+        if (nextCount === 1) {
+          uniqueSheets.push({ key, dataUrl });
+        }
+      });
+      if (!uniqueSheets.length) {
+        alert("Failed to prepare sheet uploads.");
+        setIsBuildingSheets(false);
+        return;
+      }
+
       // 2) If existing sheets are present, delete old sheet files first (replace links)
       try {
         const storage = getStorage();
         const toDelete = new Set();
         if (Array.isArray(selectedOrder?.images)) {
           selectedOrder.images.forEach((it) => {
-            const u = typeof it === 'string' ? it : it?.url;
+            const u = typeof it === "string" ? it : it?.path || it?.url;
             if (u) toDelete.add(u);
           });
         }
         if (Array.isArray(selectedOrder?.sheetGroups)) {
           selectedOrder.sheetGroups.forEach((g) => {
-            const u = typeof g === 'string' ? g : g?.url;
+            const u = typeof g === "string" ? g : g?.path || g?.url;
             if (u) toDelete.add(u);
           });
         }
@@ -330,56 +445,133 @@ export default function OrderDetails({
           await Promise.all(
             Array.from(toDelete).map(async (u) => {
               try {
-                const r = ref(storage, u);
+                const path = isHttpUrl(u) ? extractStoragePath(u) : String(u);
+                if (!path) return; // skip if not parseable
+                const r = ref(storage, path);
                 await deleteObject(r);
               } catch (e) {
-                console.warn('Delete old sheet failed:', u, e?.message || e);
+                // Ignore not-found deletes; they mean the file was already gone or URL was stale
+                if (
+                  String(e?.code || e?.message || "").includes(
+                    "object-not-found"
+                  )
+                )
+                  return;
+                console.warn(
+                  "Delete old sheet failed:",
+                  u,
+                  e?.code || e?.message || e
+                );
               }
             })
           );
         }
       } catch (e) {
-        console.warn('Cleanup old sheets failed:', e);
+        console.warn("Cleanup old sheets failed:", e);
       }
-
-      // 3) Upload each sheet to Firebase Storage (convert to 300 DPI)
+      // 3) Upload each unique sheet to Firebase Storage (convert to 300 DPI)
       const storage = getStorage();
       const userId = String(selectedOrder?.customerId || "anonymous");
       const orderIdSafe = String(selectedOrder?.id || "order");
-      setBuildUploadTotal(dataUrls.length);
-      const uploadTasks = dataUrls.map(async (dataUrl, i) => {
+      setBuildUploadTotal(uniqueSheets.length);
+      const dataUrlToStored = new Map(); // key -> { url, path }
+      const uploadTasks = uniqueSheets.map(async ({ dataUrl, key }, i) => {
         let dpiUrl = dataUrl;
         try {
           dpiUrl = await changeDpiDataUrl(dataUrl, 300);
         } catch (e) {
+          console.warn(
+            "ODS-001 changeDpiDataUrl failed, falling back to original data URL",
+            e
+          );
           dpiUrl = dataUrl;
         }
-        const path = `orders/${userId}/${orderIdSafe}/${Date.now()}_${i}.png`;
-        const sref = ref(storage, path);
-        await uploadString(sref, dpiUrl, "data_url");
-        const url = await getDownloadURL(sref);
-        setBuildUploadedCount((c) => c + 1);
-        return url;
+        const parts = typeof dpiUrl === "string" ? dpiUrl.split(",") : [];
+        if (parts.length < 2) {
+          console.error("ODS-002 Invalid sheet data URL encountered", {
+            key,
+            length: dpiUrl?.length,
+          });
+          throw new Error("Invalid sheet data URL");
+        }
+        const mimeMatch = /^data:(.*?);base64$/.exec(parts[0]);
+        const contentType = mimeMatch ? mimeMatch[1] : "image/png";
+        try {
+          const response = await fetch(dpiUrl);
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+          }
+          let blob = await response.blob();
+          if (!blob || blob.size === 0) {
+            const decoded = decodeURIComponent(dpiUrl.split(",")[1] || "");
+            blob = new Blob([decoded], { type: contentType });
+          }
+          const buffer = await blob.arrayBuffer();
+          const bytes = new Uint8Array(buffer);
+          if (!bytes.length) {
+            console.error("ODS-003 Empty sheet payload generated", {
+              key,
+              contentType,
+            });
+            throw new Error("Generated sheet payload was empty");
+          }
+          const path = `orders/${userId}/${orderIdSafe}/${Date.now()}_${i}.png`;
+          const sref = ref(storage, path);
+          await uploadBytes(sref, bytes, {
+            contentType: blob.type || contentType,
+            cacheControl: "public, max-age=31536000, immutable",
+          });
+          const url = await getDownloadURL(sref);
+          dataUrlToStored.set(key, { url, path });
+          setBuildUploadedCount((c) => c + 1);
+        } catch (uploadErr) {
+          console.error("ODS-004 Failed to upload sheet blob", uploadErr);
+          throw uploadErr;
+        }
       });
-      const uploadedUrls = (await Promise.all(uploadTasks)).filter(Boolean);
+      await Promise.all(uploadTasks);
 
-      // 4) Group identical URLs by quantity
-      const counts = new Map();
-      uploadedUrls.forEach((u) => counts.set(u, (counts.get(u) || 0) + 1));
-      const groups = Array.from(counts.entries()).map(([url, count]) => ({
-        url,
-        count,
-      }));
+      // 4) Build grouped metadata with quantities attached
+      const groups = uniqueSheets
+        .map(({ key }) => {
+          const stored = dataUrlToStored.get(key);
+          const quantity = Math.max(1, sheetCounts.get(key) || 1);
+          if (!stored?.url) return null;
+          return {
+            url: stored.url,
+            path: stored.path,
+            quantity,
+            count: quantity,
+          };
+        })
+        .filter(Boolean);
+
+      if (!groups.length) {
+        alert("No sheets were uploaded.");
+        setIsBuildingSheets(false);
+        return;
+      }
 
       // 5) Attach to order document (replace old links)
       const orderRef = doc(db, "orders", selectedOrder.id);
       await updateDoc(orderRef, {
-        images: uploadedUrls.map((u) => ({ url: u })),
+        images: groups.map(({ url, path, quantity }) => ({
+          url,
+          path,
+          quantity,
+        })),
         sheetGroups: groups,
         lastSheetsBuiltAt: serverTimestamp(),
       });
 
-      alert(`Built ${uploadedUrls.length} sheet(s) and attached to order.`);
+      setCanvasEntries(groups.map(({ url, quantity }) => ({ url, quantity })));
+
+      const totalSheets = dataUrls.length;
+      alert(
+        `Built ${totalSheets} sheet${totalSheets === 1 ? "" : "s"} (${groups.length} unique layout${
+          groups.length === 1 ? "" : "s"
+        }) and attached to order.`
+      );
     } catch (e) {
       console.error("Build sheets failed:", e);
       alert("Failed to build sheets. See console for details.");
@@ -550,8 +742,8 @@ export default function OrderDetails({
     setIsAttaching(true);
     try {
       const { w, h } = await loadImgDims(url);
-      const widthIn = Number((w / 300).toFixed(2));
-      const heightIn = Number((h / 300).toFixed(2));
+      const widthIn = roundSize(w / 300);
+      const heightIn = roundSize(h / 300);
       let name = newUrlName.trim();
       if (!name) {
         try {
@@ -593,15 +785,18 @@ export default function OrderDetails({
       const objectUrl = URL.createObjectURL(file);
       const { w, h } = await loadImgDims(objectUrl);
       URL.revokeObjectURL(objectUrl);
-      const widthIn = Number((w / 300).toFixed(2));
-      const heightIn = Number((h / 300).toFixed(2));
+      const widthIn = roundSize(w / 300);
+      const heightIn = roundSize(h / 300);
 
       const storage = getStorage();
       const uid = selectedOrder?.customerId || "unknown";
       const safeName = sanitizeName(uploadName || file.name || "image.png");
       const path = `pictures/${uid}/${Date.now()}_${safeName}`;
       const storageRef = ref(storage, path);
-      await uploadBytes(storageRef, file);
+      await uploadBytes(storageRef, file, {
+        contentType: file?.type || "image/png",
+        cacheControl: "public, max-age=31536000, immutable",
+      });
       const url = await getDownloadURL(storageRef);
 
       const picture = {
@@ -641,40 +836,11 @@ export default function OrderDetails({
   const onChangeStatus = async (e) => {
     const newStatus = e.target.value;
     handleStatusChange(selectedOrder.id, newStatus);
-
-    if (newStatus === "Completed" && customerData?.email) {
-      const ok = window.confirm("Send completion email to the customer?");
-      if (ok) {
-        try {
-          await addDoc(collection(db, "mail"), {
-            to: customerData.email,
-            message: {
-              subject: "Your Order is Complete – See Our Designs",
-              html: `
-                <div style="font-family: 'Anek Latin', sans-serif; background-color: #f5f7fa; padding: 40px;">
-                  <div style="max-width: 600px; margin: auto; background-color: white; border-radius: 10px; overflow: hidden; box-shadow: 0 5px 15px rgba(0,0,0,0.1);">
-                    <div style="background-color: #1e1e2f; padding: 20px; text-align: center;">
-                      <h1 style="color: #ffffff; margin: 0;">See Our Designs</h1>
-                      <p style="color: #cfcfcf; margin: 5px 0 0;">Order Completion</p>
-                    </div>
-                    <div style="padding: 30px;">
-                      <h2 style="color: #333;">🎉 Your order has been completed!</h2>
-                      <p style="color: #555;">You can view your order and download your assets using the button below.</p>
-                      <div style="text-align: center; margin-top: 20px;">
-                        <a href="https://sodtf.com/completed/${selectedOrder.id}" target="_blank" style="display:inline-block;padding:12px 24px;background:#0077cc;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;">View Order Details</a>
-                      </div>
-                      <p style="color:#777;">Questions? Email <a href="mailto:cs@seeourdesigns.com">cs@seeourdesigns.com</a></p>
-                    </div>
-                    <div style="background-color:#f0f0f0; text-align:center; padding:15px; font-size:12px; color:#999;">&copy; ${new Date().getFullYear()} See Our Designs. All rights reserved.</div>
-                  </div>
-                </div>`,
-            },
-          });
-          console.log("📨 completion email queued");
-        } catch (err) {
-          console.error("❌ email queue failed:", err);
-        }
-      }
+    if (String(newStatus).toLowerCase() === "completed") {
+      // Server will send completion email via Cloud Function trigger
+      console.log(
+        "ℹ️ Status set to completed; server trigger will send completion email."
+      );
     }
   };
 
@@ -767,14 +933,58 @@ export default function OrderDetails({
     }
   };
 
+  // Helper: reliably download Firebase Storage URLs or data URLs
+  const downloadFile = async (src, filename = "download.png") => {
+    try {
+      if (!src) return;
+      // If it's a data URL, skip fetch and use it directly
+      if (typeof src === "string" && src.startsWith("data:")) {
+        const a = document.createElement("a");
+        a.href = src;
+        a.download = filename;
+        a.rel = "noopener";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        return;
+      }
+
+      // Otherwise fetch as a blob (works with Firebase download URLs)
+      const res = await fetch(src, { mode: "cors" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = filename;
+      a.rel = "noopener";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      // release object URL shortly after click
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+    } catch (err) {
+      console.error("Download failed:", err);
+      alert("Couldn't download file. See console for details.");
+    }
+  };
+
   return (
     <div className="od">
       {!!cropToast && (
         <div
           style={{
-            position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)',
-            background: '#1f2937', color: '#fff', padding: '6px 12px', borderRadius: 12,
-            boxShadow: '0 6px 20px rgba(0,0,0,0.25)', zIndex: 5000, fontFamily: 'Anek Latin'
+            position: "fixed",
+            bottom: 20,
+            left: "50%",
+            transform: "translateX(-50%)",
+            background: "#1f2937",
+            color: "#fff",
+            padding: "6px 12px",
+            borderRadius: 12,
+            boxShadow: "0 6px 20px rgba(0,0,0,0.25)",
+            zIndex: 5000,
+            fontFamily: "Anek Latin",
           }}
         >
           {cropToast}
@@ -928,20 +1138,7 @@ export default function OrderDetails({
                       </button>
                       <button
                         className="op-btn"
-                        onClick={() => {
-                          fetch(src)
-                            .then((r) => r.blob())
-                            .then((blob) => {
-                              const url = window.URL.createObjectURL(blob);
-                              const a = document.createElement("a");
-                              a.href = url;
-                              a.download = `canvas-${i + 1}.png`;
-                              document.body.appendChild(a);
-                              a.click();
-                              a.remove();
-                              window.URL.revokeObjectURL(url);
-                            });
-                        }}
+                        onClick={() => downloadFile(src, `sheet_${i + 1}.png`)}
                       >
                         Download
                       </button>
@@ -975,20 +1172,9 @@ export default function OrderDetails({
                       </button>
                       <button
                         className="op-btn"
-                        onClick={() => {
-                          fetch(src)
-                            .then((r) => r.blob())
-                            .then((blob) => {
-                              const url = window.URL.createObjectURL(blob);
-                              const a = document.createElement("a");
-                              a.href = url;
-                              a.download = `canvas-${i + 1}.png`;
-                              document.body.appendChild(a);
-                              a.click();
-                              a.remove();
-                              window.URL.revokeObjectURL(url);
-                            });
-                        }}
+                        onClick={() =>
+                          downloadFile(src, pic?.name || `picture_${i + 1}.png`)
+                        }
                       >
                         Download
                       </button>
