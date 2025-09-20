@@ -69,12 +69,16 @@ export default function OrderCard({
   const customerName = order?.customerName || "Customer";
   const total = order?.total ?? order?.amount ?? order?.price ?? 0;
   const paid = order?.amountPaid ?? 0;
-  const paymentSuccess =
-    Number(total) > 0
+  const isStripePaid = String(order?.paymentTerms || order?.paymentType || "")
+    .toLowerCase()
+    .includes("stripe");
+  const paymentSuccess = isStripePaid
+    ? true
+    : Number(total) > 0
       ? Number(paid) >= Number(total)
       : !!order?.paidInFull || order?.paymentStatus === "success";
-  const paymentLabel = paymentSuccess ? "Success" : "Pending";
-  const paymentKey = paymentSuccess ? "success" : "pending";
+  const paymentLabel = paymentSuccess ? "Paid" : "Unpaid";
+  const paymentKey = paymentSuccess ? "paid" : "unpaid";
   const itemsCount = Array.isArray(order?.items)
     ? order.items.length
     : Array.isArray(order?.images)
@@ -146,6 +150,7 @@ export default function OrderCard({
             />
           </svg>
         </button>
+
         <button
           className="op-icon"
           aria-label="delete order"

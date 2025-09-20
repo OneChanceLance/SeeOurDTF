@@ -247,6 +247,7 @@
   color: #c2410c;
   border-color: #fed7aa;
 }
+
 .op-pill--status-downloaded {
   background: #eff6ff;
   color: #1d4ed8;
@@ -268,16 +269,27 @@
   border-color: #fecaca;
 }
 
+.op-pill--status-payment {
+  background: #fff7ed;
+  color: #c2410c;
+  border-color: #fed7aa;
+}
 /* Payment status pills (Payment column) */
 .op-pill--pay-success {
   background: #ecfdf5;
   color: #059669;
   border-color: #a7f3d0;
 }
-.op-pill--pay-pending {
-  background: #fff7ed;
-  color: #c2410c;
-  border-color: #fed7aa;
+.op-pill--pay-unpaid {
+  background: #ffeded;
+  color: #c20c0c;
+  border-color: #feaaaa;
+}
+
+.op-pill--pay-paid {
+  background: #edffed;
+  color: #2dc20c;
+  border-color: #aefeaa;
 }
 
 /* icons */
@@ -425,6 +437,11 @@
   border-color: #a7f3d0;
 }
 .od-tag--pay-pending {
+  background: #fff7ed;
+  color: #c2410c;
+  border-color: #fed7aa;
+}
+.od-tag--pay-unpaid {
   background: #fff7ed;
   color: #c2410c;
   border-color: #fed7aa;
