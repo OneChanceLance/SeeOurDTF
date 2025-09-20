@@ -8,6 +8,18 @@
   --op-muted: #64748b; /* slate-500 */
   --op-accent: #94c940; /* SOD lime */
   --op-primary: #6c5ce7; /* purple button */
+
+  /* Column width controls (override per table via inline style or class) */
+  --op-col-check: 32px;
+  --op-col-order: 80px;
+  --op-col-date: 120px;
+  --op-col-customer: 200px; /* can flex */
+  --op-col-total: 100px;
+  --op-col-items: 50px;
+  --op-col-status: 120px;
+  --op-col-payment: 100px;
+  --op-col-fulfillment: 120px;
+  --op-col-action: 72px;
 }
 
 .op-page {
@@ -112,23 +124,38 @@
   font-size: 14px;
 }
 
-/* table */
+/* table (flex-based rows) */
+/* Override per instance: <div class="op-table" style="--op-col-customer:240px; --op-col-status:150px"></div> */
 .op-table {
   background: var(--op-panel);
   border: 1px solid var(--op-border);
   border-radius: 14px;
   box-shadow: 0 8px 20px rgba(2, 6, 23, 0.06);
-  overflow: hidden;
+  display: block; /* ensure a scroll container */
+  overflow-x: auto; /* allow horizontal scroll */
+  overflow-y: hidden; /* avoid vertical double scrollbars */
+  width: 100%;
+  -webkit-overflow-scrolling: touch; /* momentum scrolling on trackpads/iOS */
 }
 .op-head,
 .op-row {
   display: grid;
   grid-template-columns:
-    32px 120px 140px minmax(180px, 1.2fr)
-    120px 100px 90px 100px 120px 72px;
+    [check] 32px
+    [order] 80px
+    [date] 120px
+    [customer] 200px
+    [total] 100px
+    [items] 50px
+    [status] 120px
+    [payment] 100px
+    [fulfillment] 120px
+    [action] 72px;
   align-items: center;
   gap: 8px;
   padding: 12px 14px;
+  width: max-content; /* size to the sum of column tracks */
+  min-width: 1080px; /* baseline min width to guarantee scroll when space is tight */
 }
 .op-head {
   background: #f8fafc;
@@ -151,6 +178,7 @@
   font-size: 14px;
   text-align: left;
   font-weight: 400;
+  min-width: 0; /* prevent intrinsic overflow in grid items */
 }
 .op-cell--customer {
   white-space: nowrap;
@@ -168,6 +196,39 @@
 .op-cell--check input {
   width: 16px;
   height: 16px;
+}
+
+/* Flex column sizing (replaces grid tracks) */
+.op-cell--check {
+  flex: 0 0 var(--op-col-check);
+}
+.op-cell--order {
+  flex: 0 0 var(--op-col-order);
+}
+.op-cell--date {
+  flex: 0 0 var(--op-col-date);
+}
+.op-cell--customer {
+  flex: 1 1 var(--op-col-customer);
+  min-width: var(--op-col-customer);
+}
+.op-cell--total {
+  flex: 0 0 var(--op-col-total);
+}
+.op-cell--items {
+  flex: 0 0 var(--op-col-items);
+}
+.op-cell--status {
+  flex: 0 0 var(--op-col-status);
+}
+.op-cell--payment {
+  flex: 0 0 var(--op-col-payment);
+}
+.op-cell--fulfillment {
+  flex: 0 0 var(--op-col-fulfillment);
+}
+.op-cell--action {
+  flex: 0 0 var(--op-col-action);
 }
 
 /* pills */
@@ -205,6 +266,18 @@
   background: #fee2e2;
   color: #b91c1c;
   border-color: #fecaca;
+}
+
+/* Payment status pills (Payment column) */
+.op-pill--pay-success {
+  background: #ecfdf5;
+  color: #059669;
+  border-color: #a7f3d0;
+}
+.op-pill--pay-pending {
+  background: #fff7ed;
+  color: #c2410c;
+  border-color: #fed7aa;
 }
 
 /* icons */
@@ -628,67 +701,40 @@
   }
 }
 
-/* Compact table: hide less-critical columns and simplify grid on tablets */
 @media (max-width: 900px) {
-  /* Hide columns that aren’t critical on smaller widths */
-  .op-cell--items,
-  .op-cell--fulfillment,
-  .op-cell--action {
-    display: none;
+  /* Keep all columns; just tighten spacing and ensure horizontal scroll */
+  .op-shell {
+    padding: 16px;
   }
-  /* Make the grid more flexible with fewer columns visible */
   .op-head,
   .op-row {
-    grid-template-columns: 28px 110px 120px minmax(140px, 1fr) 100px; /* check | order | date | customer | total */
+    padding: 10px 12px;
+    width: max-content; /* allow the table to exceed the viewport width */
+  }
+  .op-header h1 {
+    font-size: 24px;
+  }
+  .op-table {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch; /* momentum scroll on iOS/trackpads */
   }
 }
 
-/* Phone layout: stack rows into cards and hide the header */
 @media (max-width: 700px) {
-  /* Hide table header entirely on phones */
+  /* Keep header and grid rows; prefer horizontal scroll over stacking */
   .op-head {
-    display: none;
+    display: grid; /* ensure header remains visible */
   }
-
-  /* Turn each row into a stacked card */
   .op-row {
-    display: flex;
-    flex-direction: column;
+    display: grid;
     gap: 6px;
-    padding: 12px;
-    border-top: 1px solid var(--op-border);
+    padding: 10px 12px;
   }
-
   .op-row .op-cell {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
     font-size: 14px;
   }
 
-  /* Emphasize key fields */
-  .op-row .op-cell--order {
-    font-weight: 600;
-  }
-  .op-row .op-cell--customer {
-    font-weight: 500;
-  }
-
-  /* Hide fields that become noisy on small screens */
-  .op-row .op-cell--total {
-    order: 3;
-  }
-  .op-row .op-cell--date {
-    order: 2;
-  }
-  .op-row .op-cell--items,
-  .op-row .op-cell--fulfillment,
-  .op-row .op-cell--action {
-    display: none;
-  }
-
-  /* Tighten toolbar */
+  /* Tighten toolbar and tabs for small screens */
   .op-toolbar {
     flex-direction: column;
     align-items: stretch;
@@ -697,10 +743,15 @@
   .op-toolbar__right {
     justify-content: space-between;
   }
-
-  /* Tabs wrap nicely */
   .op-tabs {
     flex-wrap: wrap;
+  }
+
+  /* Ensure horizontal scroll is available on small screens */
+  .op-table {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scroll-behavior: smooth;
   }
 }
 
@@ -717,4 +768,25 @@
     padding: 4px 10px;
     font-size: 13px;
   }
+}
+
+/* ===== Column width presets ===== */
+.op-cols--compact {
+  --op-col-order: 72px;
+  --op-col-date: 100px;
+  --op-col-customer: 160px;
+  --op-col-total: 90px;
+  --op-col-status: 100px;
+  --op-col-payment: 90px;
+  --op-col-fulfillment: 100px;
+}
+
+.op-cols--roomy {
+  --op-col-order: 100px;
+  --op-col-date: 140px;
+  --op-col-customer: 260px;
+  --op-col-total: 120px;
+  --op-col-status: 140px;
+  --op-col-payment: 120px;
+  --op-col-fulfillment: 140px;
 }

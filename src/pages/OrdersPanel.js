@@ -162,10 +162,53 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
       const orderRef = doc(db, "orders", orderId);
       await updateDoc(orderRef, { status: newStatus });
       console.log(`✅ Order ${orderId} status updated to ${newStatus} in Firestore.`);
+      if (typeof fetchOrders === 'function') {
+        try {
+          await fetchOrders();
+        } catch (err) {
+          console.error('Failed to refresh orders after status update:', err);
+        }
+      }
     } catch (error) {
       console.error(`❌ Failed to update order ${orderId} status:`, error);
     }
   };
+
+  const handleDeleteOrder = async (orderId) => {
+    const confirm = window.confirm('Delete this order? This cannot be undone.');
+    if (!confirm) return;
+    try {
+      await deleteDoc(doc(db, 'orders', orderId));
+      setSelectedOrders(prev => {
+        const next = new Set(prev);
+        next.delete(orderId);
+        return next;
+      });
+      if (activeOrder && activeOrder.id === orderId) {
+        setActiveOrder(null);
+      }
+      if (typeof fetchOrders === 'function') {
+        try {
+          await fetchOrders();
+        } catch (err) {
+          console.error('Failed to refresh orders after delete:', err);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to delete order:', err);
+      alert('Failed to delete order. Check console for details.');
+    }
+  };
+
+  useEffect(() => {
+    if (typeof fetchOrders !== 'function') return;
+    const intervalId = setInterval(() => {
+      Promise.resolve(fetchOrders()).catch((err) => {
+        console.error('Periodic order refresh failed:', err);
+      });
+    }, 60_000);
+    return () => clearInterval(intervalId);
+  }, [fetchOrders]);
 
   const getImageName = (img) => {
     if (!img) return "";
@@ -404,6 +447,7 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
                       selected={selected}
                       onSelectChange={(checked) => toggleSelectOrder(order.id, checked)}
                       onClick={() => setActiveOrder({ ...order, customerName, customerData: userDetails[order.customerId] })}
+                      onDelete={() => handleDeleteOrder(order.id)}
                     />
                   );
                 })}

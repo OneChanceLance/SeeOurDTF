@@ -9,12 +9,6 @@
 }
 
 /* layout */
-.admin-container {
-  display: grid;
-  grid-template-columns: 240px 1fr;
-  min-height: 100vh;
-  background: var(--ao-bg);
-}
 
 .sidebar {
   position: sticky;

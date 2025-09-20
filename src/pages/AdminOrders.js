@@ -879,6 +879,31 @@ export default function OrdersPage() {
   if (isAuthorized === true) {
     return (
       <div className="admin-container">
+        <div className="topbar" role="navigation" aria-label="Mobile Navigation">
+          <div className="topbar__inner">
+            <span className="topbar__label">Navigate</span>
+            <select
+              className="topbar__select"
+              value={selectedPage}
+              onChange={(e) => {
+                const next = e.target.value;
+                setSelectedPage(next);
+                if (next === 'orders') { setupOrdersPolling(); setResetSelectedOrder(true); }
+                if (next === 'artOrders') { localStorage.setItem('lastVisitedArtOrdersPage', Date.now().toString()); }
+              }}
+            >
+              <option value="admin">Dashboard</option>
+              <option value="orders">Direct-To-Film {newOrderCount > 0 ? `(${newOrderCount} new)` : ''}</option>
+              <option value="artOrders">Art {newArtOrderCount > 0 ? `(${newArtOrderCount} new)` : ''}</option>
+              <optgroup label="Customers">
+                <option value="clients">Clients</option>
+                <option value="companies">Companies</option>
+              </optgroup>
+              <option value="invoices">Invoices</option>
+              <option value="developer">Developer</option>
+            </select>
+          </div>
+        </div>
         <nav className="sidebar">
           <div className="nav-list">
             <button
