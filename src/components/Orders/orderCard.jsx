@@ -5,6 +5,7 @@ export default function OrderCard({
   onClick,
   selected = false,
   onSelectChange,
+  onDelete,
 }) {
   // Helpers
   const toDateSafe = (ts) => {
@@ -73,6 +74,7 @@ export default function OrderCard({
       ? Number(paid) >= Number(total)
       : !!order?.paidInFull || order?.paymentStatus === "success";
   const paymentLabel = paymentSuccess ? "Success" : "Pending";
+  const paymentKey = paymentSuccess ? "success" : "pending";
   const itemsCount = Array.isArray(order?.items)
     ? order.items.length
     : Array.isArray(order?.images)
@@ -80,7 +82,7 @@ export default function OrderCard({
       : Array.isArray(order?.pictures)
         ? order.pictures.length
         : 0;
-  const itemsLabel = `${itemsCount} ${itemsCount === 1 ? "item" : "items"}`;
+  const itemsLabel = `${itemsCount}`;
 
   // Status mapping → colored pill
   const rawStatus = String(order?.status || "").trim();
@@ -130,6 +132,11 @@ export default function OrderCard({
       <div className="op-cell op-cell--status">
         <span className={`op-pill ${statusClass}`}>{statusLabel}</span>
       </div>
+      <div className="op-cell op-cell--payment">
+        <span className={`op-pill op-pill--pay-${paymentKey}`}>
+          {paymentLabel}
+        </span>
+      </div>
       <div className="op-cell op-cell--action">
         <button className="op-icon" aria-label="view">
           <svg viewBox="0 0 24 24" width="16" height="16">
@@ -139,11 +146,18 @@ export default function OrderCard({
             />
           </svg>
         </button>
-        <button className="op-icon" aria-label="message">
+        <button
+          className="op-icon"
+          aria-label="delete order"
+          onClick={(e) => {
+            e.stopPropagation();
+            onDelete && onDelete(order);
+          }}
+        >
           <svg viewBox="0 0 24 24" width="16" height="16">
             <path
               fill="currentColor"
-              d="M20 2H4a2 2 0 00-2 2v18l4-4h14a2 2 0 002-2V4a2 2 0 00-2-2z"
+              d="M9 3a1 1 0 00-1 1v1H4v2h1v11a2 2 0 002 2h10a2 2 0 002-2V7h1V5h-4V4a1 1 0 00-1-1H9zm1 2h4V5h-4v1zm-1 4h2v8H9V9zm4 0h2v8h-2V9z"
             />
           </svg>
         </button>
