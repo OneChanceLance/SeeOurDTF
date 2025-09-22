@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Container, Typography, Box, Paper, List, ListItem, ListItemText, Button } from '@mui/material';
+import { roundMoney, roundSize } from '../utils/money';
 import { doc, getDoc } from 'firebase/firestore';
 import { db, auth } from '../firebase';
 
@@ -67,14 +68,14 @@ const OrderSuccess = () => {
             <ListItem key={index}>
               <ListItemText
                 primary={`Image ${index + 1}`}
-                secondary={`Size: ${pic.widthIn}" x ${pic.heightIn}" | Quantity: ${pic.quantity}`}
+                secondary={`Size: ${roundSize(pic.widthIn).toFixed(2)}" x ${roundSize(pic.heightIn).toFixed(2)}" | Quantity: ${pic.quantity}`}
               />
             </ListItem>
           ))}
           <ListItem>
             <ListItemText
               primary="Total Cost"
-              secondary={`$${order.total.toFixed(2)} (${order.paymentTerms})`}
+              secondary={`$${roundMoney(order.total).toFixed(2)} (${order.paymentTerms})`}
             />
           </ListItem>
         </List>

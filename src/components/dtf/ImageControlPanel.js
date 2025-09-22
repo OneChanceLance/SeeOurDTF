@@ -14,7 +14,7 @@ import { v4 as uuidv4 } from 'uuid';
 import RecentlyUploaded from './RecentlyUploaded';
 import { roundSize } from '../../utils/money';
 
-export default function ImageControlPanel({ images, setImages, onArrangeClick }) {
+export default function ImageControlPanel({ images, setImages, onProceedClick }) {
 
   const [sessionId, setSessionId] = useState(null);
 
@@ -109,7 +109,7 @@ export default function ImageControlPanel({ images, setImages, onArrangeClick })
   };
 
   // Arrange trigger after images state update
-  const [shouldArrange, setShouldArrange] = useState(false);
+  const [shouldProceed, setShouldProceed] = useState(false);
   const [showRecent, setShowRecent] = useState(false);
   const [showError, setShowError] = useState(false);
 
@@ -125,8 +125,8 @@ export default function ImageControlPanel({ images, setImages, onArrangeClick })
         reader.onload = (e) => {
           const img = new Image();
           img.onload = () => {
-            const widthIn = +(img.width / 100).toFixed(2);
-            const heightIn = +(img.height / 100).toFixed(2);
+      const widthIn = roundSize(img.width / 100);
+      const heightIn = roundSize(img.height / 100);
             const newImg = {
               src: e.target.result,
               name: file.name,
@@ -160,11 +160,11 @@ export default function ImageControlPanel({ images, setImages, onArrangeClick })
   };
 
   useEffect(() => {
-    if (shouldArrange) {
-      onArrangeClick();
-      setShouldArrange(false);
+    if (shouldProceed) {
+      onProceedClick();
+      setShouldProceed(false);
     }
-  }, [shouldArrange, onArrangeClick]);
+  }, [shouldProceed, onProceedClick]);
 
 
   const updateImage = (index, key, value) => {
@@ -371,12 +371,12 @@ export default function ImageControlPanel({ images, setImages, onArrangeClick })
 
               setTimeout(() => {
                 try {
-                  setShouldArrange(true);
-                } finally {
-                  window.__arrangeClickRunning = false;
-                }
-              }, 0);
-            }} />
+              setShouldProceed(true);
+            } finally {
+              window.__arrangeClickRunning = false;
+            }
+          }, 0);
+        }} />
           </Box>
 
           <RecentlyUploaded

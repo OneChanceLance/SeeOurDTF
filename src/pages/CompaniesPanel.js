@@ -27,6 +27,7 @@ export default function CompaniesPanel() {
                         <div className="cu-cell">Members</div>
                         <div className="cu-cell">Orders</div>
                         <div className="cu-cell">Amount Spent</div>
+                        <div className="cu-cell">Payment</div>
                         <div className="cu-cell">Action</div>
                     </div>
 

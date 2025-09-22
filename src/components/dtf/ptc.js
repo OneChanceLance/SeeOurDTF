@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { forwardRef, useImperativeHandle } from 'react';
 import { Button } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import { auth } from '../../firebase';
@@ -89,7 +89,7 @@ async function buildSheetsHeadlessForPTC(imgList) {
   return dataUrls;
 }
 
-export default function ProceedToCheckout({ images, previewImages, sheetDataUrls, sheetGroups, totalCanvasArea, totalCost, totalImages, pictures, previewMode }) {
+const ProceedToCheckout = forwardRef(function ProceedToCheckout({ images, previewImages, sheetDataUrls, sheetGroups, totalCanvasArea, totalCost, totalImages, pictures, previewMode, forcePicturesOnly = false, renderButton = true }, ref) {
   const navigate = useNavigate();
   const params = new URLSearchParams(window.location.search);
   const sessionId = params.get('sessionId');
@@ -103,26 +103,28 @@ export default function ProceedToCheckout({ images, previewImages, sheetDataUrls
     return /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   })();
 
-  // Allow proceeding on mobile with pictures only (no sheets)
-  const canProceed = (Array.isArray(sheetDataUrls) && sheetDataUrls.length > 0)
-    || (isMobile && Array.isArray(pictures) && pictures.length > 0);
+  const hasSheets = Array.isArray(sheetDataUrls) && sheetDataUrls.length > 0;
+  const hasPictures = Array.isArray(pictures) && pictures.length > 0;
+  const allowPicturesOnly = forcePicturesOnly || isMobile;
+
+  // Allow proceeding when we either have pre-generated sheets or are intentionally skipping them
+  const canProceed = hasSheets || (allowPicturesOnly && hasPictures);
 
   const handleCheckout = async () => {
-    if (!canProceed) return; // Require uploaded sheet URLs before proceeding
+    if (!canProceed) return false; // Require uploaded sheet URLs before proceeding
     if (!auth.currentUser) {
       const returnUrl = window.location.href;
       navigate(`/login?returnUrl=${encodeURIComponent(returnUrl)}`);
-      return;
+      return false;
     }
     // Choose the most accurate canvas images to send to checkout
-    let canvasImagesForCheckout = Array.isArray(sheetDataUrls) && sheetDataUrls.length
+    let canvasImagesForCheckout = hasSheets
       ? sheetDataUrls
       : (previewMode === 'safe' ? null : previewImages);
 
     if (!canvasImagesForCheckout || !canvasImagesForCheckout.length) {
-      if (isMobile) {
-        // On mobile, explicitly avoid building sheets; proceed with pictures only
-        console.warn('PTC: mobile detected → skipping headless sheet build; proceeding with pictures only.');
+      if (allowPicturesOnly) {
+        console.warn('PTC: pictures-only flow enabled → skipping headless sheet build.');
         canvasImagesForCheckout = [];
       } else {
         // As a last resort (e.g., safe mode + no sheetDataUrls passed), build real sheets headlessly here
@@ -143,7 +145,7 @@ export default function ProceedToCheckout({ images, previewImages, sheetDataUrls
     console.log("totalCanvasArea:", totalCanvasArea);
     console.log("pictures:", pictures);
     console.log("✅ PTC will send canvasImages to Checkout:", {
-      from: (Array.isArray(sheetDataUrls) && sheetDataUrls.length) ? 'sheetDataUrls' : (previewMode === 'safe' ? 'headless-build' : 'previewImages'),
+      from: hasSheets ? 'sheetDataUrls' : (allowPicturesOnly ? 'pictures-only' : (previewMode === 'safe' ? 'headless-build' : 'previewImages')),
       canvasImagesCount: canvasImagesForCheckout ? canvasImagesForCheckout.length : 0,
       sample: canvasImagesForCheckout && canvasImagesForCheckout[0] ? (typeof canvasImagesForCheckout[0] + ' ' + (canvasImagesForCheckout[0].slice ? canvasImagesForCheckout[0].slice(0, 60) : '')) : 'none'
     });
@@ -164,7 +166,7 @@ export default function ProceedToCheckout({ images, previewImages, sheetDataUrls
       costPerInch,
       totalCost,
       canvasImages: canvasImagesForCheckout,
-      sheetGroups: Array.isArray(sheetGroups) ? sheetGroups : undefined,
+      sheetGroups: hasSheets ? sheetGroups : undefined,
       pictures: portablePictures,
       previewMode,
       images: images.map(img => ({
@@ -178,7 +180,7 @@ export default function ProceedToCheckout({ images, previewImages, sheetDataUrls
     console.log('PTC: saving payload to IDB with', {
       sessionId,
       canvasImagesCount: canvasImagesForCheckout.length,
-      from: (Array.isArray(sheetDataUrls) && sheetDataUrls.length) ? 'sheetDataUrls' : (previewMode === 'safe' ? 'headless-build' : 'previewImages')
+      from: hasSheets ? 'sheetDataUrls' : (allowPicturesOnly ? 'pictures-only' : (previewMode === 'safe' ? 'headless-build' : 'previewImages'))
     });
     console.log("Storing large checkout payload in IndexedDB (session)", { sessionId, totalImages });
     try {
@@ -190,7 +192,14 @@ export default function ProceedToCheckout({ images, previewImages, sheetDataUrls
       const checkoutPath = sessionId ? `/checkout?sessionId=${encodeURIComponent(sessionId)}` : '/checkout';
       navigate(checkoutPath, { state: { totalImages, totalSquareInches, costPerInch, totalCost, sessionId, previewMode, canvasImages: canvasImagesForCheckout } });
     }
+    return true;
   };
+
+  useImperativeHandle(ref, () => ({ proceed: handleCheckout }));
+
+  if (!renderButton) {
+    return null;
+  }
 
   return (
     <Button
@@ -212,7 +221,9 @@ export default function ProceedToCheckout({ images, previewImages, sheetDataUrls
         transition: 'all 0.2s ease-in-out',
       }}
     >
-      {canProceed ? 'Proceed To Checkout' : 'Preparing sheets...'}
+      {canProceed ? 'Proceed To Checkout' : 'Upload at least one picture'}
     </Button>
   );
-}
+});
+
+export default ProceedToCheckout;

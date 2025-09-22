@@ -14,7 +14,7 @@ export default function HomePage() {
   const [showWhatsNew, setShowWhatsNew] = useState(false);
 
   useEffect(() => {
-    const hasSeen = localStorage.getItem("sodtf-whats-new-v2");
+    const hasSeen = localStorage.getItem("sodtf-whats-new-v3");
     if (!hasSeen) setShowWhatsNew(true);
   }, []);
 
@@ -81,8 +81,8 @@ export default function HomePage() {
               >
                 <StarRounded style={{ marginRight: "0.5rem" }} />
                 <span>
-                  Introducing the <b>Image Gallery</b> — browse and manage your
-                  images all in one place.
+                  <b>Checkout is instant now.</b> We removed the long wait so
+                  orders jump straight to confirmation once payment clears.
                 </span>
               </div>
               <div
@@ -94,25 +94,15 @@ export default function HomePage() {
               >
                 <StarRounded style={{ marginRight: "0.5rem" }} />
                 <span>
-                  <b>Folders</b> allow you to organize your designs and provide
-                  ease when reusing them.
+                  <b>Mobile ordering is back on track.</b> Uploads, previews,
+                  and checkout all play nicely on phones and tablets again.
                 </span>
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  marginBottom: "0.5rem",
-                }}
-              >
-                <StarRounded style={{ marginRight: "0.5rem" }} />
-                <span>DTF image spacing has been increased to 0.75".</span>
               </div>
               <div style={{ display: "flex", alignItems: "center" }}>
                 <StarRounded style={{ marginRight: "0.5rem" }} />
                 <span>
-                  Plus: drag & drop images onto the portal to upload, and lots
-                  of under‑the‑hood tweaks.
+                  Plus: order picture previews display pricing breakdowns and
+                  dozens of stability fixes are in.
                 </span>
               </div>
             </div>
@@ -126,29 +116,9 @@ export default function HomePage() {
                 marginTop: "0.5rem",
               }}
             >
-              <Link
-                to="/profile#image-gallery"
-                style={{ textDecoration: "none" }}
-              >
-                <button
-                  style={{
-                    backgroundColor: "#94C940",
-                    color: "white",
-                    border: "none",
-                    padding: "0.75rem 1.5rem",
-                    fontSize: "1.2rem",
-                    borderRadius: "8px",
-                    cursor: "pointer",
-                    fontFamily: "Anek Latin",
-                  }}
-                >
-                  Open Image Gallery
-                </button>
-              </Link>
-
               <button
                 onClick={() => {
-                  localStorage.setItem("sodtf-whats-new-v2", "true");
+                  localStorage.setItem("sodtf-whats-new-v3", "true");
                   setShowWhatsNew(false);
                 }}
                 style={{

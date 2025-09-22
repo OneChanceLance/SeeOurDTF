@@ -1,6 +1,6 @@
 import React from "react";
 import "./App.css";
-import { Routes, Route } from "react-router-dom";
+import { Routes, Route, Navigate } from "react-router-dom";
 import Navbar from "./components/Navbar/Navbar"; // Uncomment and use if you have a React Navbar component
 import Footer from "./components/Footer/Footer";
 import Introduction from "./components/Introduction/Introduction";
@@ -33,7 +33,7 @@ function App() {
           <Route path="/checkout" element={<CheckoutForm />} />
           <Route path="/signup" element={<Signup />} />
           <Route path="*" element={<h1>404 Not Found</h1>} />
-          <Route path="/profile" element={<CustomerProfile />} />
+          <Route path="/profile/*" element={<CustomerProfile />} />
           <Route
             path="/oauth/callback"
             element={<h1>Woah there, what are you doing here?</h1>}
@@ -42,6 +42,7 @@ function App() {
           <Route path="/contact" element={<ContactPage />} />
           <Route path="/art-services" element={<ArtServicesTemp />} />
           <Route path="/art" element={<ArtServices />} />
+          <Route path="/orders" element={<Navigate to="/profile/orders" replace />} />
         </Routes>
       </main>
       <Footer class="footer" />

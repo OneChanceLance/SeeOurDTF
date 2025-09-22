@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import ImageArranger from '.././components/dtf/ImageArranger';
 import ProceedToCheckout from '.././components/dtf/ptc';
 import UploadButton from '../components/dtf/UploadButton';
-import ArrangeButton from '../components/dtf/ArrangeButton';
 import ClockIcon from '@mui/icons-material/AccessTime';
 import { v4 as uuidv4 } from 'uuid';
 import { roundSize } from '../utils/money';
@@ -10,7 +9,7 @@ import { DPI } from '../config/dtfConfig';
 import { auth } from '../firebase';
 import { getStorage, ref, listAll, getDownloadURL } from "firebase/storage";
 import RecentlyUploaded from '../components/dtf/RecentlyUploaded';
-import Button from '@mui/material/Button';
+import { Button, Paper, Typography, Box } from '@mui/material';
 import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 
@@ -184,6 +183,7 @@ function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [showRecentDialog, setShowRecentDialog] = useState(false);
   const arrangerRef = useRef();
+  const proceedRef = useRef();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
 
@@ -191,6 +191,7 @@ function App() {
 
   const [isDragging, setIsDragging] = useState(false);
   const dragCounter = useRef(0);
+  const [fatalErrorOverlay, setFatalErrorOverlay] = useState(null);
 
   const loadRecentImages = async (uid) => {
     const storage = getStorage();
@@ -203,7 +204,12 @@ function App() {
       }));
       setRecentImages(entries);
     } catch (error) {
-      console.error("Failed to load recent images:", error);
+      console.error("CPO-001 Failed to load recent images:", error);
+      setFatalErrorOverlay({
+        code: 'CPO-001',
+        title: 'Could Not Load Recent Uploads',
+        message: error?.message || 'The recent images list is unavailable right now.',
+      });
     }
   };
 
@@ -219,8 +225,17 @@ function App() {
     setSessionId(sid);
 
     (async () => {
-      const data = await loadSessionData(sid);
-      if (data.images) setImages(data.images);
+      try {
+        const data = await loadSessionData(sid);
+        if (data?.images) setImages(data.images);
+      } catch (err) {
+        console.error('CPO-002 Failed to load saved session:', err);
+        setFatalErrorOverlay({
+          code: 'CPO-002',
+          title: 'Session Restore Failed',
+          message: err?.message || 'We could not restore your previous arrangement.',
+        });
+      }
     })();
   }, []);
 
@@ -243,7 +258,12 @@ function App() {
         return updated;
       });
     } catch (e) {
-      console.error('Drop upload failed', e);
+      console.error('CPO-003 Drop upload failed', e);
+      setFatalErrorOverlay({
+        code: 'CPO-003',
+        title: 'Upload Failed',
+        message: e?.message || 'We were unable to process one of the uploaded files.',
+      });
     }
   };
 
@@ -284,8 +304,67 @@ function App() {
     style: { position: 'relative' },
   };
 
+  const handleProceedToCheckout = async () => {
+    let success = false;
+    if (!proceedRef.current || typeof proceedRef.current.proceed !== 'function') {
+      console.error('CPO-004 Missing proceedRef');
+      setFatalErrorOverlay({
+        code: 'CPO-004',
+        title: 'Checkout Launch Failed',
+        message: 'Unable to initialise checkout. Please refresh or contact support.',
+      });
+      return;
+    }
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 0 : 50));
+      success = await proceedRef.current.proceed();
+      if (success) break;
+    }
+
+    if (!success) {
+      console.error('CPO-004 Checkout proceed failed after retries');
+      setFatalErrorOverlay({
+        code: 'CPO-004',
+        title: 'Checkout Launch Failed',
+        message: 'We could not move your order to checkout. Please retry or contact support.',
+      });
+    }
+  };
+
   return (
     <>
+      {fatalErrorOverlay && (
+        <Box sx={{
+          position: 'fixed',
+          inset: 0,
+          backgroundColor: 'rgba(0,0,0,0.7)',
+          zIndex: 1600,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          px: 2,
+        }}>
+          <Paper elevation={12} sx={{ maxWidth: 480, width: '100%', p: 3, borderRadius: 3, textAlign: 'center' }}>
+            <Typography variant="h5" sx={{ fontWeight: 700, mb: 1 }}>
+              {fatalErrorOverlay.title || 'Portal Error'}
+            </Typography>
+            <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
+              Code {fatalErrorOverlay.code}
+            </Typography>
+            <Typography variant="body1" sx={{ mb: 3 }}>
+              {fatalErrorOverlay.message || 'Something went wrong while preparing your order.'}
+            </Typography>
+            <Button
+              variant="contained"
+              color="secondary"
+              onClick={() => setFatalErrorOverlay(null)}
+            >
+              Dismiss
+            </Button>
+          </Paper>
+        </Box>
+      )}
       {isMobile ? (
         <div
           {...dropzoneProps}
@@ -408,11 +487,12 @@ function App() {
                 ref={arrangerRef}
                 images={images}
                 setImages={setImages}
+                onProceed={handleProceedToCheckout}
                 onPreviewGenerated={({ previewImages, sheetDataUrls, sheetGroups, totalImages, totalCanvasArea, costPerInch, totalCost, pictures, previewMode }) => {
                   console.log('onPreviewGenerated received pictures:', pictures);
                   setPreviewImages(previewImages);
-                  setSheetDataUrls(sheetDataUrls || []);
-                  setSheetGroups(sheetGroups || []);
+                  setSheetDataUrls([]);
+                  setSheetGroups([]);
                   setTotalImages(totalImages);
                   setSquareInches(totalCanvasArea);
                   setTotalCost(totalCost);
@@ -420,19 +500,20 @@ function App() {
                   setPreviewMode(previewMode || 'full');
                 }}
               />
-              {(((Array.isArray(sheetDataUrls) && sheetDataUrls.length > 0) || isMobile)) && (
-                <ProceedToCheckout
-                  images={images}
-                  previewImages={previewImages}
-                  sheetDataUrls={sheetDataUrls}
-                  sheetGroups={sheetGroups}
-                  totalCanvasArea={squareInches}
-                  totalCost={totalCost}
-                  totalImages={totalImages}
-                  pictures={pictures}
-                  previewMode={previewMode}
-                />
-              )}
+              <ProceedToCheckout
+                ref={proceedRef}
+                images={images}
+                previewImages={previewImages}
+                sheetDataUrls={sheetDataUrls}
+                sheetGroups={sheetGroups}
+                totalCanvasArea={squareInches}
+                totalCost={totalCost}
+                totalImages={totalImages}
+                pictures={pictures}
+                previewMode={previewMode}
+                forcePicturesOnly
+                renderButton={false}
+              />
             </div>
           )}
           <RecentlyUploaded
@@ -563,11 +644,12 @@ function App() {
                 ref={arrangerRef}
                 images={images}
                 setImages={setImages}
+                onProceed={handleProceedToCheckout}
                 onPreviewGenerated={({ previewImages, sheetDataUrls, sheetGroups, totalImages, totalCanvasArea, costPerInch, totalCost, pictures, previewMode }) => {
                   console.log('onPreviewGenerated received pictures:', pictures);
                   setPreviewImages(previewImages);
-                  setSheetDataUrls(sheetDataUrls || []);
-                  setSheetGroups(sheetGroups || []);
+                  setSheetDataUrls([]);
+                  setSheetGroups([]);
                   setTotalImages(totalImages);
                   setSquareInches(totalCanvasArea);
                   setTotalCost(totalCost);
@@ -575,19 +657,20 @@ function App() {
                   setPreviewMode(previewMode || 'full');
                 }}
               />
-              {(((Array.isArray(sheetDataUrls) && sheetDataUrls.length > 0) || isMobile)) && (
-                <ProceedToCheckout
-                  images={images}
-                  previewImages={previewImages}
-                  sheetDataUrls={sheetDataUrls}
-                  sheetGroups={sheetGroups}
-                  totalCanvasArea={squareInches}
-                  totalCost={totalCost}
-                  totalImages={totalImages}
-                  pictures={pictures}
-                  previewMode={previewMode}
-                />
-              )}
+              <ProceedToCheckout
+                ref={proceedRef}
+                images={images}
+                previewImages={previewImages}
+                sheetDataUrls={sheetDataUrls}
+                sheetGroups={sheetGroups}
+                totalCanvasArea={squareInches}
+                totalCost={totalCost}
+                totalImages={totalImages}
+                pictures={pictures}
+                previewMode={previewMode}
+                forcePicturesOnly
+                renderButton={false}
+              />
             </div>
           )}
           <RecentlyUploaded

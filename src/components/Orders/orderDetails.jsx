@@ -634,8 +634,14 @@ export default function OrderDetails({
       selectedOrder?.total ?? selectedOrder?.amount ?? selectedOrder?.price ?? 0
     );
     const paid = Number(selectedOrder?.amountPaid ?? 0);
-    const success =
-      total > 0
+    const isStripePaid = String(
+      selectedOrder?.paymentTerms || selectedOrder?.paymentType || ""
+    )
+      .toLowerCase()
+      .includes("stripe");
+    const success = isStripePaid
+      ? true
+      : total > 0
         ? paid >= total
         : !!selectedOrder?.paidInFull ||
           selectedOrder?.paymentStatus === "success";
@@ -650,6 +656,8 @@ export default function OrderDetails({
     selectedOrder?.total,
     selectedOrder?.amountPaid,
     selectedOrder?.paymentStatus,
+    selectedOrder?.paymentTerms,
+    selectedOrder?.paymentType,
   ]);
 
   useEffect(() => {
@@ -856,6 +864,24 @@ export default function OrderDetails({
       alert("No invoice link available for this order.");
     }
     setMenuOpen(false);
+  };
+
+  const markOrderAsPaid = async () => {
+    try {
+      const oid = selectedOrder?.id;
+      if (!oid) return;
+      const total = Number(
+        selectedOrder?.total ?? selectedOrder?.amount ?? selectedOrder?.price ?? 0
+      );
+      await updateDoc(doc(db, 'orders', oid), {
+        amountPaid: total,
+        paymentStatus: 'paid',
+      });
+      alert('Order marked as paid.');
+    } catch (e) {
+      console.error('Failed to mark as paid', e);
+      alert('Failed to mark as paid.');
+    }
   };
 
   // Send single-order consolidated invoice (same flow as InvoicesPanel but for one order)
@@ -1308,9 +1334,16 @@ export default function OrderDetails({
           <section className="od-card">
             <div className="od-card__header">
               <div className="od-card__title">Order Summary</div>
-              <span className={paymentInfo.cls}>
-                Payment {paymentInfo.success ? "received" : "pending"}
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span className={paymentInfo.cls}>
+                  Payment {paymentInfo.success ? "received" : "pending"}
+                </span>
+                {!paymentInfo.success && (
+                  <button className="op-btn op-btn--primary" onClick={markOrderAsPaid}>
+                    Mark Paid
+                  </button>
+                )}
+              </div>
             </div>
             <div className="od-rows">
               <div className="od-row">

@@ -156,7 +156,7 @@ function makeSummaryPreview(pageNum, totalPages, count) {
 
 console.log('[ImageArranger] Module loaded. USE_SERVER_SHEETS =', USE_SERVER_SHEETS);
 
-const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, images, setImages }, ref) {
+const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, images, setImages, onProceed }, ref) {
   console.log('[ImageArranger] Component mounted');
   const [selectedCanvas, setSelectedCanvas] = useState(null);
   const [pageCanvases, setPageCanvases] = useState([]);
@@ -413,7 +413,7 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
       ctx = canvas.getContext('2d');
       canvas.style.width = `${SHEET_WIDTH_IN}in`;
       canvas.style.height = `${canvas.height / DPI}in`;
-      console.log('[ImageArranger] Page', i + 1, 'trimmed height(px)=', maxY, 'height(in)=', (canvas.height / DPI).toFixed(2));
+      console.log('[ImageArranger] Page', i + 1, 'trimmed height(px)=', maxY, 'height(in)=', roundSize(canvas.height / DPI).toFixed(2));
       pages.push(canvas);
     });
 
@@ -705,7 +705,7 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
         const quantityTotal = roundMoney(rateTotal * Number(img.quantity));
 
         console.log(
-          `📐 ${img.name || "Unnamed"}: ${roundMoney(widthHeight).toFixed(2)}in² × $${rate().toFixed(2)} × ${img.quantity} = $${quantityTotal.toFixed(2)}`
+          `📐 ${img.name || "Unnamed"}: ${roundMoney(widthHeight).toFixed(2)}in² × $${roundMoney(rate()).toFixed(2)} × ${img.quantity} = $${roundMoney(quantityTotal).toFixed(2)}`
         );
 
         return roundMoney(sum + quantityTotal);
@@ -912,126 +912,82 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
   }
 
 
-  let arrangeCooldown = false;
   useImperativeHandle(ref, () => ({
     arrange: async () => {
-      console.log('[ImageArranger] arrange(): start');
+      console.log('[ImageArranger] arrange(): pictures-only mode start');
       try {
-        if (arrangeCooldown) { console.log('[ImageArranger] arrange(): cooldown skip'); return; }
-        arrangeCooldown = true;
         setIsArranging(true);
-        setTimeout(() => { arrangeCooldown = false; }, 1000);
-        const { previewImages, totalCanvasArea, previewMode } = await new Promise((resolve) => {
-          debounceArrangeAllPages(async () => {
-            const result = await arrangeAllPages(false);
-            resolve(result);
-          });
-        });
-        console.log('[ImageArranger] arrange(): previews ready', { count: (previewImages || []).length, previewMode });
-        const totalPictureArea = images.reduce(
-          (sum, img) => sum + (parseFloat(img.widthIn.toFixed(2)) * parseFloat(img.heightIn.toFixed(2)) * img.quantity),
-          0
-        );
+        // cooldown no longer needed in pictures-only mode
+
+        const totalPictureArea = images.reduce((sum, img) => {
+          const widthIn = Number(img.widthIn) || 0;
+          const heightIn = Number(img.heightIn) || 0;
+          const qty = Math.max(1, Number(img.quantity) || 1);
+          return sum + (widthIn * heightIn * qty);
+        }, 0);
+
         const rate = () => userRate;
-        const totalCost = images.reduce((sum, img) => {
+        const totalCostRaw = images.reduce((sum, img) => {
           const widthHeight = Number(img.widthIn) * Number(img.heightIn);
-          const rateTotal = roundMoney(widthHeight * rate());
-          const quantityTotal = roundMoney(rateTotal * Number(img.quantity));
+          const quantityTotal = roundMoney(Math.max(0, widthHeight) * rate() * Math.max(1, Number(img.quantity) || 1));
           return roundMoney(sum + quantityTotal);
         }, 0);
-        if (typeof onPreviewGenerated === "function") {
-          const totalImages = previewImages.length;
-          const pictures = images.map((img) => {
-            const src = img.url || img.src || img.file;
-            const fallbackName = nameFromFirebaseUrl(src) || 'Unnamed';
-            const name = img.name || fallbackName;
-            return {
-              quantity: img.quantity,
-              widthIn: roundSize(img.widthIn).toFixed(2),
-              heightIn: roundSize(img.heightIn).toFixed(2),
-              name,
-              file: src,
-            };
-          });
+
+        const pictures = images.map((img) => {
+          const src = img.url || img.src || img.file;
+          const fallbackName = nameFromFirebaseUrl(src) || 'Unnamed';
+          const name = img.name || fallbackName;
+          return {
+            quantity: Math.max(1, Number(img.quantity) || 1),
+            widthIn: roundSize(Number(img.widthIn) || 0).toFixed(2),
+            heightIn: roundSize(Number(img.heightIn) || 0).toFixed(2),
+            name,
+            file: src,
+          };
+        });
+
+        if (typeof onPreviewGenerated === 'function') {
           const payload = {
-            previewImages,
-            totalCanvasArea,
+            previewImages: [],
+            totalCanvasArea: totalPictureArea,
             totalPictureArea,
-            totalCost: roundMoney(totalCost),
-            totalImages,
+            totalCost: roundMoney(totalCostRaw),
+            totalImages: pictures.reduce((sum, pic) => sum + Math.max(1, Number(pic.quantity) || 1), 0),
             images,
             pictures,
-            previewMode,
+            previewMode: 'pictures-only',
           };
-          console.log('[ImageArranger] onPreviewGenerated(): sending payload');
+          console.log('[ImageArranger] onPreviewGenerated(): pictures-only payload ready');
           onPreviewGenerated(payload);
-
-          // Immediately convert to 300 DPI and upload sheets in the background;
-          // when done, notify parent with sheetDataUrls so downstream can skip uploads.
-          try {
-            // On mobile, always skip client background sheet uploads
-            if (isMobile() || isIOS()) {
-              console.log('[ImageArranger] Mobile device → skipping client background sheet uploads');
-            } else if (USE_SERVER_SHEETS) {
-              console.log('[ImageArranger] Server pipeline enabled → skipping client background upload');
-            } else {
-              let sourcesForUpload = previewImages;
-              if (previewMode === 'safe') {
-                console.log('[ImageArranger] Safe mode → building real sheets headlessly for background upload');
-                sourcesForUpload = await buildSheetsHeadlesslyForSafeMode(images || []);
-                console.log('[ImageArranger] Safe mode headless build complete → pages:', (sourcesForUpload || []).length);
-              }
-
-              if (sourcesForUpload && sourcesForUpload.length) {
-                console.log('[ImageArranger] Client background upload enabled → uploading sheets');
-                const { urls: uploadedUrls, groups: sheetGroups } = await uploadSheetsWithDpi(sourcesForUpload);
-                if (uploadedUrls && uploadedUrls.length) {
-                  console.log('[ImageArranger] Background uploads done → notifying parent');
-                  onPreviewGenerated({
-                    previewImages,
-                    totalCanvasArea,
-                    totalPictureArea,
-                    totalCost: roundMoney(totalCost),
-                    totalImages,
-                    images,
-                    pictures,
-                    previewMode,
-                    sheetDataUrls: uploadedUrls,
-                    sheetGroups,
-                  });
-                } else {
-                  console.warn('[ImageArranger] Background upload returned no URLs');
-                }
-              } else {
-                console.warn('[ImageArranger] No sheet sources available for upload');
-              }
-            }
-          } catch (e) {
-            console.warn('Background sheet upload skipped/failed:', e);
-          }
         }
+
+        // Clear any leftover sheet previews from previous runs
+        setPageCanvases([]);
+        setCurrentPageIndex(0);
+        setSelectedCanvas(null);
+        setIsUploadingSheets(false);
+        setUploadProgressCount(0);
+        setUploadProgressTotal(0);
       } catch (e) {
-        console.error('Arrange crashed; showing safe fallback:', e);
-        const totalInstances = images.reduce((s, img) => s + Math.max(1, img.quantity || 1), 0);
-        const estPixels = estimateTotalPixels(images);
-        const estPages = Math.max(1, Math.ceil((estPixels || 0) / (PAGE_WIDTH * PAGE_HEIGHT)));
-        const previewImages = Array.from({ length: Math.min(estPages, 2) }, (_, i) => makeSummaryPreview(i + 1, estPages, totalInstances));
-        const totalPictureArea = images.reduce(
-          (sum, img) => sum + (roundSize(img.widthIn) * roundSize(img.heightIn) * img.quantity),
-          0
-        );
+        console.error('Arrange failed in pictures-only mode:', e);
         if (typeof onPreviewGenerated === 'function') {
-          onPreviewGenerated({ previewImages, totalCanvasArea: totalPictureArea, previewMode: 'safe' });
+          onPreviewGenerated({
+            previewImages: [],
+            totalCanvasArea: 0,
+            previewMode: 'pictures-only',
+            totalCost: 0,
+            totalImages: 0,
+            images,
+            pictures: [],
+          });
         }
       } finally {
         setIsArranging(false);
       }
     },
     exportArrange: async () => {
-      // On mobile/iOS, avoid heavy PNG metadata embedding
-      console.log('[ImageArranger] exportArrange(): start');
-      const useMetadata = !(isMobile() || isIOS());
-      return await arrangeAllPages(useMetadata);
+      console.log('[ImageArranger] exportArrange(): pictures-only mode returning empty list');
+      return [];
     }
   }));
 
@@ -1142,10 +1098,13 @@ const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, im
           images={images}
           setImages={setImages}
           onImageSizeChange={handleImageSizeChange}
-          onArrangeClick={async () => {
+          onProceedClick={async () => {
             setIsArranging(true); // Ensure overlay shows immediately
             if (ref.current?.arrange) {
               await ref.current.arrange();
+            }
+            if (typeof onProceed === 'function') {
+              await onProceed();
             }
           }}
         />

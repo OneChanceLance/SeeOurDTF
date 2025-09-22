@@ -57,9 +57,9 @@ const InvoicesPanel = ({ users, stackedOrders, orders }) => {
 
   async function fetchBalance(clientId) {
     try {
-      const res = await fetch(
-        `https://getoutstandingbalance-7tdimhpb4a-uc.a.run.app?clientId=${clientId}`
-      );
+      const base = process.env.REACT_APP_GET_OUTSTANDING_BALANCE_URL;
+      const url = `${base}?clientId=${clientId}`;
+      const res = await fetch(url);
       const data = await res.json();
       return data.balance;
     } catch (error) {
@@ -292,10 +292,14 @@ const InvoicesPanel = ({ users, stackedOrders, orders }) => {
                           <span id="orderId">Order ID: {ord.id}</span>
                           <div className="footer">
                             <span id="total">
-                              Total: ${roundMoney(Number(ord.total || 0)).toFixed(2)}
+                              Total: $
+                              {roundMoney(Number(ord.total || 0)).toFixed(2)}
                             </span>
                             <span id="pictures">
-                              Pictures: {Array.isArray(ord.pictures) ? ord.pictures.length : 0}{" "}
+                              Pictures:{" "}
+                              {Array.isArray(ord.pictures)
+                                ? ord.pictures.length
+                                : 0}{" "}
                             </span>
                           </div>
                         </div>
@@ -338,7 +342,8 @@ const InvoicesPanel = ({ users, stackedOrders, orders }) => {
                               fontWeight: "500",
                             }}
                           >
-                            <span>Total:</span> ${roundMoney(Number(ord.total || 0)).toFixed(2)}
+                            <span>Total:</span> $
+                            {roundMoney(Number(ord.total || 0)).toFixed(2)}
                           </div>
                           {/* Pictures listing */}
                           <div
@@ -352,16 +357,23 @@ const InvoicesPanel = ({ users, stackedOrders, orders }) => {
                                 const rate =
                                   matchingUser?.rate ?? pic.rate ?? 0;
                                 const totalLine = (() => {
-                                  const widthHeight = Number(pic.widthIn) * Number(pic.heightIn);
-                                  const rateTotal = roundMoney(widthHeight * Number(rate));
-                                  const quantityTotal = roundMoney(rateTotal * Number(pic.quantity));
-                                  return quantityTotal.toFixed(2);
+                                  const widthHeight =
+                                    Number(pic.widthIn) * Number(pic.heightIn);
+                                  const rateTotal = roundMoney(
+                                    widthHeight * Number(rate)
+                                  );
+                                  const quantityTotal = roundMoney(
+                                    rateTotal * Number(pic.quantity)
+                                  );
+                                  return roundMoney(quantityTotal).toFixed(2);
                                 })();
                                 return (
                                   <div className="line" key={idx}>
                                     <span className="text">
                                       {pic.quantity} {pic.name} {pic.widthIn}x
-                                      {pic.heightIn} @ ${rate} per square inch
+                                      {pic.heightIn} @ $
+                                      {roundMoney(rate).toFixed(2)} per square
+                                      inch
                                     </span>
                                     <span className="total">${totalLine}</span>
                                   </div>

@@ -18,7 +18,175 @@ const { createAndSendInvoice, createTemporaryInvoice, getFreshBooksInvoicePdfUrl
 const { sendOrderConfirmationEmail } = require('./sendEmail');
 const { findFreshbooksClientIdForUser } = require("./utils/clientSearch");
 
+
 const FRESHBOOKS_ACCOUNT_ID = defineSecret("FRESHBOOKS_ACCOUNT_ID");
+
+// ————————————————————————————————————————————————————————————————
+// Chewy‑style order email with "Items Shipped" section
+function buildChewyStyleConfirmation({
+  brand = 'See Our Designs',
+  logoText = 'See Our Designs',
+  orderId,
+  total,
+  subtotal,
+  amountPaid,
+  paymentTerms,
+  items = [], // [{name, file, widthIn, heightIn, quantity, price}]
+  trackUrl
+} = {}) {
+  const money = (n) => (typeof n === 'number' ? `$${n.toFixed(2)}` : (n ? `$${Number(n).toFixed(2)}` : '—'));
+  const rowsHtml = items.map(it => {
+    const hasImg = it.file && (it.file.startsWith('http://') || it.file.startsWith('https://'));
+    const dims = (it.widthIn && it.heightIn) ? `${Number(it.widthIn).toFixed(2)}in × ${Number(it.heightIn).toFixed(2)}in` : '—';
+    const qty = (it.quantity != null) ? String(it.quantity) : '1';
+    const price = (it.price != null) ? money(it.price) : '—';
+    return `
+      <tr>
+        <td style="padding:16px 0;border-bottom:1px solid #eef1f6;">
+          <div style="display:flex;gap:12px;align-items:center;">
+            ${hasImg ? `<img src="${it.file}" width="64" height="64" style="display:block;border-radius:8px;border:1px solid #e5e9f2;object-fit:cover;" alt="item"/>` : `<div style=\"width:64px;height:64px;border-radius:8px;border:1px solid #e5e9f2;background:#fafbff;display:flex;align-items:center;justify-content:center;font-size:12px;color:#9aa3b2;\">No Image</div>`}
+            <div>
+              <div style="font-size:14px;color:#111827;font-weight:600;line-height:1.35;">${it.name || 'Artwork'}</div>
+              <div style="font-size:12px;color:#6b7280;margin-top:2px;">${dims}</div>
+            </div>
+          </div>
+        </td>
+        <td style="padding:16px 0;border-bottom:1px solid #eef1f6;text-align:center;font-size:13px;color:#111827;">${qty}</td>
+        <td style="padding:16px 0;border-bottom:1px solid #eef1f6;text-align:right;font-size:13px;color:#111827;font-weight:600;">${price}</td>
+      </tr>`;
+  }).join('');
+
+  return `
+  <div style="background:#f6f8fc;padding:28px 16px;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1e293b;">
+    <div style="max-width:720px;margin:0 auto;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 10px 28px rgba(2,6,23,.06)">
+      <div style="padding:28px 20px 12px 20px;text-align:center;">
+        <div style="font-weight:800;font-size:22px;letter-spacing:.2px;">${logoText}</div>
+        <h1 style="margin:10px 0 0 0;font-size:24px;line-height:1.2;color:#0f172a;">Your order is on its way.</h1>
+      </div>
+      <div style="text-align:center;padding:8px 20px 20px 20px;">
+        <a href="${trackUrl || `https://seeourdesigns.com/orders/${encodeURIComponent(orderId || '')}`}" style="display:inline-block;padding:12px 18px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-weight:700;font-size:14px;">TRACK YOUR ORDER</a>
+        <div style="margin-top:10px;font-size:12px;color:#64748b;">Please allow time for status to update.</div>
+      </div>
+
+      <div style="display:flex;gap:12px;padding:16px 20px 0 20px;">
+        <div style="flex:1;border:1px solid #e5e9f2;border-radius:10px;padding:12px;">
+          <div style="font-size:12px;color:#64748b;font-weight:700;">SUMMARY</div>
+          <div style="margin-top:8px;font-size:13px;color:#0f172a;display:grid;grid-template-columns:110px 1fr;row-gap:6px;">
+            <div style="color:#64748b;">Order #:</div><div>${orderId || '—'}</div>
+            <div style="color:#64748b;">Terms:</div><div>${paymentTerms || 'Paid'}</div>
+            <div style="color:#64748b;">Subtotal:</div><div>${money(subtotal)}</div>
+            <div style="color:#64748b;">Amount Paid:</div><div>${money(amountPaid)}</div>
+            <div style="color:#64748b;">Order Total:</div><div style="font-weight:700;">${money(total)}</div>
+          </div>
+        </div>
+      </div>
+
+      <div style="padding:16px 20px 6px 20px;font-size:12px;color:#64748b;font-weight:700;">ITEMS SHIPPED</div>
+      <div style="padding:0 20px 16px 20px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">
+          <thead>
+            <tr>
+              <th style="text-align:left;font-size:12px;color:#64748b;padding:8px 0;font-weight:700;">ITEM</th>
+              <th style="text-align:center;font-size:12px;color:#64748b;padding:8px 0;font-weight:700;width:80px;">QTY</th>
+              <th style="text-align:right;font-size:12px;color:#64748b;padding:8px 0;font-weight:700;width:120px;">PRICE</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml}
+          </tbody>
+        </table>
+      </div>
+
+      <div style="padding:4px 20px 22px 20px;text-align:center;font-size:12px;color:#94a3b8;border-top:1px solid #eef1f6;">© ${new Date().getFullYear()} ${brand}. All rights reserved.</div>
+    </div>
+  </div>`;
+}
+// ————————————————————————————————————————————————————————————————
+// HTML Email Builder — Professional, responsive, and on‑brand
+function buildConfirmationEmail({
+  brand = 'See Our Designs',
+  logoText = 'See Our Designs',
+  orderId,
+  paymentTerms,
+  total,
+  subtotal,
+  amountPaid,
+  rate,
+  quantity,
+  invoiceUrl,
+  sheetsCount
+} = {}) {
+  const nowYear = new Date().getFullYear();
+  const safe = (v) => (v === undefined || v === null ? '' : String(v));
+  const formatMoney = (n) => (typeof n === 'number' ? `$${n.toFixed(2)}` : (n ? `$${Number(n).toFixed(2)}` : '—'));
+  const summaryRows = [
+    ['Order #', safe(orderId)],
+    ['Payment Terms', safe(paymentTerms) || 'Paid'],
+    ['Quantity', quantity != null ? String(quantity) : '—'],
+    ['Rate', rate != null ? formatMoney(rate) : '—'],
+    ['Subtotal', formatMoney(subtotal)],
+    ['Amount Paid', formatMoney(amountPaid)],
+    ['Total', formatMoney(total)],
+    ['Sheets', (sheetsCount != null ? String(sheetsCount) : '—')]
+  ];
+  const ctaPrimary = invoiceUrl
+    ? `<a href="${invoiceUrl}" style="display:inline-block;padding:14px 18px;text-decoration:none;font-weight:600;font-size:14px;border-radius:10px;background:#6C5CE7;color:#fff;">View Invoice</a>`
+    : '';
+
+  const ctaSecondary = `<a href="https://seeourdesigns.com/orders/${encodeURIComponent(safe(orderId))}" style="display:inline-block;padding:14px 18px;text-decoration:none;font-weight:600;font-size:14px;border-radius:10px;border:1px solid #d0d4dd;color:#1e1e2f;">View Order Status</a>`;
+
+  return `
+  <div style="background:#f5f7fb;padding:32px 16px;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1e1e2f;">
+    <div style="max-width:680px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 10px 30px rgba(17, 24, 39, 0.08);">
+      <!-- Header -->
+      <div style="background:linear-gradient(135deg,#1f1b2e,#2a2650);padding:28px 24px;text-align:center;">
+        <div style="font-size:22px;font-weight:700;color:#ffffff;letter-spacing:0.2px;">${logoText}</div>
+        <div style="margin-top:8px;font-size:13px;color:#cfd3e1;">Order Confirmation</div>
+      </div>
+
+      <!-- Hero Check -->
+      <div style="padding:28px 24px 8px 24px;text-align:center;">
+        <h1 style="margin:0 0 6px 0;font-size:22px;line-height:1.35;color:#101222;">Thank you — we’ve received your order!</h1>
+        <p style="margin:0;color:#4a5568;font-size:14px;line-height:1.6;">We’re getting everything set up. You’ll get updates as we move your order through printing and QA.</p>
+      </div>
+
+      <!-- Order Summary Card -->
+      <div style="padding:8px 24px 20px 24px;">
+        <div style="border:1px solid #e7eaf3;border-radius:12px;padding:16px;background:#fafbff;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">
+            ${summaryRows
+      .map(([k, v], i) => `
+              <tr>
+                <td style="padding:${i ? '10px' : '0 0 10px 0'} 8px 10px 8px;font-size:13px;color:#6b7280;width:44%;">${k}</td>
+                <td style="padding:${i ? '10px' : '0 0 10px 0'} 8px 10px 8px;font-size:13px;color:#111827;text-align:right;">${v || '—'}</td>
+              </tr>`)
+      .join('')}
+          </table>
+        </div>
+      </div>
+
+      <!-- CTAs -->
+      <div style="padding:0 24px 8px 24px;text-align:center;">
+        ${ctaPrimary}
+        ${ctaPrimary ? '&nbsp;&nbsp;' : ''}
+        ${ctaSecondary}
+      </div>
+
+      <!-- Help -->
+      <div style="padding:12px 24px 26px 24px;">
+        <div style="border:1px dashed #e1e4ee;border-radius:12px;padding:14px;background:#fcfdff;color:#4b5563;font-size:13px;line-height:1.6;">
+          Questions or special notes to add? Reply to this email or contact <a href="mailto:cs@seeourdesigns.com" style="color:#6C5CE7;text-decoration:none;">cs@seeourdesigns.com</a>.
+        </div>
+      </div>
+
+      <!-- Footer -->
+      <div style="background:#f3f5f9;padding:18px 24px;text-align:center;color:#888e9a;font-size:12px;">
+        © ${nowYear} ${brand}. All rights reserved.
+      </div>
+    </div>
+  </div>`;
+}
+// ————————————————————————————————————————————————————————————————
 
 // Avoid pulling secrets when running on the emulator
 const baseOpts = { timeoutSeconds: 300, memory: '1GiB' };
@@ -227,10 +395,12 @@ exports.submitOrder = onRequest(
 
         let finalSheetUrls = [];
         let picturesForOrder = [];
+        let serverSheetGroups = [];
         try {
           if (useServerSheets) {
             console.log('🧰 Running server-side sheet generation for order', orderId, 'pictures:', (pictures || []).length);
-            const { sheets, picturesMeta } = await generateSheetsServerSide({ uid: userId, orderId, pictures });
+            const { sheets, sheetGroups: generatedGroups = [], picturesMeta } = await generateSheetsServerSide({ uid: userId, orderId, pictures });
+            serverSheetGroups = Array.isArray(generatedGroups) ? generatedGroups : [];
             finalSheetUrls = sheets.map(s => s.url);
             console.log('📄 Server-side sheets generated:', finalSheetUrls.length);
 
@@ -283,20 +453,31 @@ exports.submitOrder = onRequest(
         // Build images with quantity objects
         let imagesWithQuantity;
         if (useServerSheets) {
-          imagesWithQuantity = finalSheetUrls.map(url => ({ url, quantity: 1 }));
+          if (Array.isArray(serverSheetGroups) && serverSheetGroups.length) {
+            imagesWithQuantity = serverSheetGroups
+              .map(g => ({
+                url: g?.url,
+                quantity: Math.max(1, Number((g && (g.quantity ?? g.count)) || 1)),
+              }))
+              .filter(it => typeof it.url === 'string' && it.url);
+          }
+          if (!Array.isArray(imagesWithQuantity) || !imagesWithQuantity.length) {
+            imagesWithQuantity = finalSheetUrls.map(url => ({ url, quantity: 1 }));
+          }
         } else if (Array.isArray(sheetGroups) && sheetGroups.length) {
           imagesWithQuantity = sheetGroups
             .filter(g => g && g.url)
             .map(g => ({ url: g.url, quantity: Math.max(1, Number(g.count || g.quantity) || 1) }));
         } else if (Array.isArray(images) && images.length) {
-          // Group client-provided URLs by value
-          const counts = new Map();
-          images.forEach(u => {
-            const url = (typeof u === 'string') ? u : (u && u.url);
+          // Respect provided quantity/count values when available
+          const aggregated = new Map();
+          images.forEach((entry) => {
+            const url = (typeof entry === 'string') ? entry : (entry && entry.url);
             if (!url) return;
-            counts.set(url, (counts.get(url) || 0) + 1);
+            const providedQty = (typeof entry === 'object') ? Math.max(1, Number(entry.quantity || entry.count) || 1) : 1;
+            aggregated.set(url, (aggregated.get(url) || 0) + providedQty);
           });
-          imagesWithQuantity = Array.from(counts.entries()).map(([url, qty]) => ({ url, quantity: qty }));
+          imagesWithQuantity = Array.from(aggregated.entries()).map(([url, qty]) => ({ url, quantity: qty }));
         } else {
           imagesWithQuantity = [];
         }
@@ -311,6 +492,21 @@ exports.submitOrder = onRequest(
         if (Array.isArray(picturesForOrder) && picturesForOrder.length) {
           updatePayload.pictures = picturesForOrder;
         }
+        if (Array.isArray(serverSheetGroups) && serverSheetGroups.length) {
+          const grouped = serverSheetGroups
+            .map(g => ({
+              url: g?.url,
+              quantity: Math.max(1, Number((g && (g.quantity ?? g.count)) || 1)),
+            }))
+            .filter(it => typeof it.url === 'string' && it.url);
+          if (grouped.length) updatePayload.sheetGroups = grouped;
+        } else if (!useServerSheets && Array.isArray(imagesWithQuantity) && imagesWithQuantity.length) {
+          const grouped = imagesWithQuantity
+            .map(g => ({ url: g?.url || g?.path || g, quantity: Math.max(1, Number(g?.quantity || g?.count || 1)) }))
+            .filter(it => typeof it.url === 'string' && it.url);
+          if (grouped.length) updatePayload.sheetGroups = grouped;
+        }
+
         await db.collection("orders").doc(orderId).update(updatePayload);
 
         console.log("🔍 Fetching user with ID:", userId);
@@ -480,32 +676,38 @@ exports.submitOrder = onRequest(
               .update({ invoice: invoiceUrl });
             console.log("📎 Invoice URL attached to Firestore order");
             try {
-              // Professionally styled confirmation email template
-              const confirmationHtml = `
-                      <div style="font-family: 'Anek Latin', sans-serif; background-color: #f5f7fa; padding: 40px;">
-                        <div style="max-width: 600px; margin: auto; background-color: white; border-radius: 10px; overflow: hidden; box-shadow: 0 5px 15px rgba(0,0,0,0.1);">
-                          <div style="background-color: #1e1e2f; padding: 20px; text-align: center;">
-                            <h1 style="color: #ffffff; margin: 0;">See Our Designs</h1>
-                            <p style="color: #cfcfcf; margin: 5px 0 0;">Order Confirmation</p>
-                          </div>
-                          <div style="padding: 30px;">
-                            <h2 style="color: #333;">🎉 Thank you for your order!</h2>
-                            <p style="color: #555;">We're excited to get started on your custom design. Your order has been successfully received and is now being processed.</p>
-
-                            <p style="color: #777;">If you have any questions or special requests, feel free to reply to this email or contact us at <a href="mailto:cs@seeourdesigns.com">cs@seeourdesigns.com</a>.</p>
-                          </div>
-                          <div style="background-color: #f0f0f0; text-align: center; padding: 15px; font-size: 12px; color: #999;">
-                            &copy; ${new Date().getFullYear()} See Our Designs. All rights reserved.
-                          </div>
-                        </div>
-                      </div>
-                    `;
-              await sendOrderConfirmationEmail({
-                to: clientEmail,
-                subject: `Your Order with See Our Designs is Confirmed!`,
-                html: confirmationHtml
+              const itemsForEmail = (Array.isArray(picturesForOrder) && picturesForOrder.length ? picturesForOrder : Array.isArray(pictures) ? pictures : [])
+                .map(p => ({
+                  name: p.name || 'Artwork',
+                  file: p.file || p.url,
+                  widthIn: Number(p.widthIn) || Number(p.width) || undefined,
+                  heightIn: Number(p.heightIn) || Number(p.height) || undefined,
+                  quantity: Math.max(1, Number(p.quantity) || 1),
+                }))
+                .map(p => ({ ...p, price: (p.widthIn && p.heightIn && rate) ? (p.widthIn * p.heightIn * Number(rate) * p.quantity) : undefined }));
+              const confirmationHtml = buildChewyStyleConfirmation({
+                orderId,
+                paymentTerms,
+                total,
+                subtotal,
+                amountPaid,
+                items: itemsForEmail,
+                trackUrl: `https://sodtf.com/profile/orders/${encodeURIComponent(orderId)}`
               });
-              console.log("📧 Confirmation email sent to", clientEmail);
+              const userDoc = await db.collection('users').doc(userId).get();
+              const fallbackEmail = userDoc.exists ? (userDoc.data().email || '') : '';
+              const toEmail = clientEmail || fallbackEmail;
+              if (toEmail) {
+                await sendOrderConfirmationEmail({
+                  to: toEmail,
+                  subject: `Your Order with See Our Designs is Confirmed!`,
+                  html: confirmationHtml
+                });
+                await db.collection('orders').doc(orderId).update({ confirmationEmailSent: true });
+                console.log("📧 Confirmation email sent to", toEmail);
+              } else {
+                console.warn('⚠️ No recipient email found for confirmation');
+              }
             } catch (emailErr) {
               console.error("❌ Failed to send confirmation email:", emailErr.stack || emailErr);
             }
@@ -552,6 +754,39 @@ exports.submitOrder = onRequest(
             } else {
               await db.collection("orders").doc(orderId).delete();
             }
+          }
+        }
+
+        // Send confirmation for Net30 orders as well
+        if (!EFFECTIVE_TEST_MODE && isNet30) {
+          try {
+            const userDoc = await db.collection('users').doc(userId).get();
+            const email = userDoc.exists ? (userDoc.data().email || '') : '';
+            if (email && !((await db.collection('orders').doc(orderId).get()).data() || {}).confirmationEmailSent) {
+              const itemsForEmail = (Array.isArray(picturesForOrder) && picturesForOrder.length ? picturesForOrder : Array.isArray(pictures) ? pictures : [])
+                .map(p => ({
+                  name: p.name || 'Artwork',
+                  file: p.file || p.url,
+                  widthIn: Number(p.widthIn) || Number(p.width) || undefined,
+                  heightIn: Number(p.heightIn) || Number(p.height) || undefined,
+                  quantity: Math.max(1, Number(p.quantity) || 1),
+                }))
+                .map(p => ({ ...p, price: (p.widthIn && p.heightIn && rate) ? (p.widthIn * p.heightIn * Number(rate) * p.quantity) : undefined }));
+              const confirmationHtml = buildChewyStyleConfirmation({
+                orderId,
+                paymentTerms,
+                total,
+                subtotal,
+                amountPaid,
+                items: itemsForEmail,
+                trackUrl: `https://sodtf.com/profile/orders/${encodeURIComponent(orderId)}`
+              });
+              await sendOrderConfirmationEmail({ to: email, subject: 'Your Order with See Our Designs is Confirmed!', html: confirmationHtml });
+              await db.collection('orders').doc(orderId).update({ confirmationEmailSent: true });
+              console.log('📧 Net30 confirmation email sent to', email);
+            }
+          } catch (e) {
+            console.warn('⚠️ Net30 confirmation email failed:', e?.message || e);
           }
         }
 

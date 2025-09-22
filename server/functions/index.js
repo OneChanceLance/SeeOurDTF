@@ -15,7 +15,8 @@ const { onCall } = require("firebase-functions/v2/https");
 
 
 
-const { sendOrderConfirmationEmail } = require('./sendEmail');
+const { sendOrderConfirmationEmail, sendOrderCompletionEmail } = require('./sendEmail');
+const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 
 const { onRequest } = require("firebase-functions/v2/https");
 const { admin, db } = require('./firebaseAdmin');
@@ -134,3 +135,28 @@ exports.createConsolidatedInvoice = onCall(
     return { invoiceId, pdfUrl };
   }
 );
+
+// Firestore trigger: when an order status transitions to 'completed', send a completion email once
+exports.onOrderStatusChange = onDocumentWritten('orders/{orderId}', async (event) => {
+  try {
+    const before = event.data?.before?.data() || {};
+    const after = event.data?.after?.data() || {};
+    const orderId = event.params.orderId;
+    const beforeStatus = String(before.status || '').toLowerCase();
+    const afterStatus = String(after.status || '').toLowerCase();
+    if (beforeStatus === afterStatus) return;
+    if (afterStatus !== 'completed') return;
+    if (after.completionEmailSent) { console.log('↪︎ completion email already sent for', orderId); return; }
+
+    const customerId = after.customerId;
+    if (!customerId) { console.warn('⚠️ No customerId on order for completion email', orderId); return; }
+    const userSnap = await db.collection('users').doc(customerId).get();
+    const email = userSnap.exists ? (userSnap.data().email || '') : '';
+    if (!email) { console.warn('⚠️ No user email found for completion email', orderId, customerId); return; }
+
+    await sendOrderCompletionEmail({ to: email, orderId });
+    await db.collection('orders').doc(orderId).update({ completionEmailSent: true });
+  } catch (err) {
+    console.error('❌ onOrderStatusChange error:', err?.stack || err);
+  }
+});

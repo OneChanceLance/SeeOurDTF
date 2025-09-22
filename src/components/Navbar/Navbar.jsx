@@ -93,7 +93,7 @@ function Navbar() {
         position="fixed"
         color="transparent"
         elevation={0}
-        sx={{ top: 0, width: "100%", zIndex: (theme) => theme.zIndex.appBar }}
+        sx={{ top: 0, width: "100%", zIndex: 5 }}
       >
         {siteBanner?.enabled && siteBanner?.message ? (
           <div
@@ -217,7 +217,7 @@ function Navbar() {
               PaperProps={{
                 sx: {
                   marginTop: "6rem",
-                  height: "calc(100% - 5rem)",
+                  height: "100%",
                   width: "100%",
                   backgroundColor: "#5A6872",
                   marginBottom: "2rem",
@@ -230,7 +230,6 @@ function Navbar() {
                   textAlign: "center",
                   px: 2,
                   height: "stretch",
-                  overflow: "hidden",
                   marginBottom: "1rem",
                 }}
               >
@@ -238,9 +237,11 @@ function Navbar() {
                   sx={{
                     display: "flex",
                     flexDirection: "column",
-                    justifyContent: "space-evenly",
-                    gap: "1%",
-                    height: "100%",
+                    justifyContent: "flex-start",
+                    alignItems: "stretch",
+                    gap: 1.25, // ~10px vertical spacing
+                    py: 2, // top/bottom padding for the whole list
+                    px: 0,
                   }}
                 >
                   {navItems.map((item) => (
@@ -249,15 +250,17 @@ function Navbar() {
                       component={Link}
                       to={item.path}
                       sx={{
-                        height: "10%",
                         justifyContent: "center",
-                        border: "3px solid #94C940",
-                        borderRadius: "0.75rem",
                         textAlign: "center",
+                        border: "2px solid #94C940",
+                        borderRadius: "0.75rem",
                         color: "#94C940",
                         fontFamily: "Anek latin",
                         textTransform: "uppercase",
-                        fontSize: "1.8rem",
+                        fontSize: "1.25rem",
+                        lineHeight: 1.2,
+                        py: 1.25, // vertical padding per item
+                        px: 2, // horizontal padding
                       }}
                     >
                       {item.label}
@@ -269,15 +272,17 @@ function Navbar() {
                       component={Link}
                       to="/admin"
                       sx={{
-                        height: "10%",
                         justifyContent: "center",
-                        border: "3px solid #94C940",
-                        borderRadius: "0.75rem",
                         textAlign: "center",
+                        border: "2px solid #94C940",
+                        borderRadius: "0.75rem",
                         color: "#94C940",
                         fontFamily: "Anek latin",
                         textTransform: "uppercase",
-                        fontSize: "1.8rem",
+                        fontSize: "1.25rem",
+                        lineHeight: 1.2,
+                        py: 1.25,
+                        px: 2,
                       }}
                     >
                       ADMIN
@@ -470,7 +475,7 @@ function Navbar() {
       </AppBar>
       {/* Spacer to push down content below fixed navbar */}
       <Toolbar />
-      <Box sx={{ height: { xs: 60, sm: 4, md: 180 } }} />
+      <Box sx={{ height: { xs: 60, sm: 40, md: 180 } }} />
     </>
   );
 }
