@@ -17,7 +17,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import Dialog from '@mui/material/Dialog';
 import DialogContent from '@mui/material/DialogContent';
 
-export default function OrderHistory({ userOrders }) {
+export default function OrderHistory({ userOrders, selectedOrderId, onOrderOpen, onOrderClose }) {
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [previewImage, setPreviewImage] = useState(null);
 
@@ -52,11 +52,20 @@ export default function OrderHistory({ userOrders }) {
 
   const handleOpenDetails = (order) => {
     setSelectedOrder(order);
+    if (onOrderOpen) onOrderOpen(order.id);
   };
 
   const handleCloseDetails = () => {
     setSelectedOrder(null);
+    if (onOrderClose) onOrderClose();
   };
+
+  // Open the detail panel if a matching selectedOrderId is present in URL
+  useEffect(() => {
+    if (!selectedOrderId) return;
+    const order = (userOrders || []).find((o) => String(o.id) === String(selectedOrderId));
+    if (order) setSelectedOrder(order);
+  }, [selectedOrderId, userOrders]);
 
   return (
     <Box

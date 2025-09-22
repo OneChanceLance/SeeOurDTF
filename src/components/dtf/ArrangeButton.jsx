@@ -19,7 +19,7 @@ export default function ArrangeButton({ onClick }) {
         transition: 'all 0.2s ease-in-out',
       }}
     >
-      ARRANGE & PREVIEW
+      PROCEED TO CHECKOUT
     </Button>
   );
 }

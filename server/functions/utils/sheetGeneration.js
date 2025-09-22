@@ -224,8 +224,41 @@ async function generateSheetsServerSide({ uid, orderId, pictures, allowRotation 
   // 4) Render and save to Storage
   const sheetResults = await renderAndSaveSheets({ uid, orderId, packedBins: bins, imageIndex: indexMap, imagesMeta, targetDpi: 300 });
 
-  // Return both the generated sheet URLs and the stored picture metadata (paths and sizing)
-  return { sheets: sheetResults, picturesMeta: imagesMeta };
+  // 5) Compute grouped quantities so downstream consumers can see duplicate sheets
+  const signatureToGroup = new Map();
+  const groupedSheets = [];
+  bins.forEach((bin, idx) => {
+    const rectSignatureParts = (bin.rects || []).map((r) => {
+      const metaIdx = indexMap.get(r.data.idx);
+      const meta = imagesMeta[metaIdx] || {};
+      const sourceKey = meta.path || meta.name || `idx_${metaIdx}`;
+      return `${sourceKey}|${r.x}|${r.y}|${r.width}|${r.height}|${r.rot ? 1 : 0}`;
+    }).sort();
+    const signature = rectSignatureParts.join('||');
+    let group = signatureToGroup.get(signature);
+    if (!group) {
+      group = { indexes: [], quantity: 0 };
+      signatureToGroup.set(signature, group);
+      groupedSheets.push(group);
+    }
+    group.quantity += 1;
+    group.indexes.push(idx);
+  });
+
+  const sheetGroups = groupedSheets.map((group) => {
+    const primaryIndex = group.indexes[0];
+    const primary = sheetResults[primaryIndex] || {};
+    const quantity = Math.max(1, Number(group.quantity) || 1);
+    return {
+      url: primary.url,
+      path: primary.path,
+      quantity,
+      count: quantity,
+    };
+  });
+
+  // Return the generated sheet URLs, grouped quantity metadata, and stored picture metadata (paths and sizing)
+  return { sheets: sheetResults, sheetGroups, picturesMeta: imagesMeta };
 }
 
 module.exports = {

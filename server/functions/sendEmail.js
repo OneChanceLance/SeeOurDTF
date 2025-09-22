@@ -41,4 +41,28 @@ const sendOrderConfirmationEmail = async ({ to, subject, html }) => {
   }
 };
 
-module.exports = { sendOrderConfirmationEmail };
+// Order completion email (sent when status moves to completed)
+const sendOrderCompletionEmail = async ({ to, orderId }) => {
+  console.log("📨 Preparing to send order completion email to:", to, 'for order', orderId);
+  try {
+    const subject = `Your See Our Designs order is complete!`;
+    const html = `
+      <div style="font-family: Arial, sans-serif; padding: 20px; max-width: 640px; background-color: #f9f9f9; border-radius: 6px;">
+        <h2 style="color: #333;">Your order is finished 🎉</h2>
+        <p style="color: #555;">Thanks for choosing See Our Designs. Your order has been completed and is ready for pickup.</p>
+        <p style="font-size: 14px; color: #888;">Questions? Reply to this email or contact us at cs@seeourdesigns.com.</p>
+        <p style="font-size: 12px; color: #bbb;">— The See Our Designs Team</p>
+      </div>
+    `;
+    const emailPayload = {
+      to: Array.isArray(to) ? to : [to],
+      message: { subject, html }
+    };
+    const emailRef = await db.collection('mail').add(emailPayload);
+    console.log('✅ Completion email queued:', emailRef.id);
+  } catch (error) {
+    console.error(`❌ Failed to queue completion email for ${to}:`, error);
+  }
+};
+
+module.exports = { sendOrderConfirmationEmail, sendOrderCompletionEmail };

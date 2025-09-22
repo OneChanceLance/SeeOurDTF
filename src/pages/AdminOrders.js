@@ -892,9 +892,12 @@ export default function OrdersPage() {
                 if (next === 'artOrders') { localStorage.setItem('lastVisitedArtOrdersPage', Date.now().toString()); }
               }}
             >
+
               <option value="admin">Dashboard</option>
-              <option value="orders">Direct-To-Film {newOrderCount > 0 ? `(${newOrderCount} new)` : ''}</option>
-              <option value="artOrders">Art {newArtOrderCount > 0 ? `(${newArtOrderCount} new)` : ''}</option>
+              <optgroup label="Orders">
+                <option value="orders">Direct-To-Film {newOrderCount > 0 ? `(${newOrderCount} new)` : ''}</option>
+                <option value="artOrders">Art {newArtOrderCount > 0 ? `(${newArtOrderCount} new)` : ''}</option>
+              </optgroup>
               <optgroup label="Customers">
                 <option value="clients">Clients</option>
                 <option value="companies">Companies</option>

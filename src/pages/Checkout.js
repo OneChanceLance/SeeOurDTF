@@ -3,14 +3,14 @@ import { db } from '../firebase';
 import React, { useState, useRef } from 'react';
 import { auth } from '../firebase';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Box, Typography, Paper, Divider, Button, CircularProgress, TextField, Grid } from '@mui/material';
+import { Box, Typography, Paper, Divider, Button, CircularProgress, TextField, Grid, Stack } from '@mui/material';
 import { Elements, useStripe, useElements, PaymentRequestButtonElement } from '@stripe/react-stripe-js';
 import { stripePromise } from '../stripe';
 // import { MaxRectsPacker } from 'maxrects-packer';
 // import { DPI, SHEET_WIDTH_IN, SHEET_HEIGHT_IN } from '../config/dtfConfig';
 import { changeDpiDataUrl } from 'changedpi';
 import { getStorage, ref, uploadString, getDownloadURL } from 'firebase/storage';
-import { roundMoney } from '../utils/money';
+import { roundMoney, roundSize } from '../utils/money';
 import { USE_SERVER_SHEETS } from '../config/featureFlags';
 
 // ---- IndexedDB helpers for large checkout payloads ----
@@ -78,6 +78,16 @@ async function runWithLimit(limit, tasks) {
   return results;
 }
 
+function computeRoundedItemPricing(widthIn, heightIn, rate, quantity) {
+  const safeWidth = Number(widthIn) || 0;
+  const safeHeight = Number(heightIn) || 0;
+  const safeRate = Number(rate) || 0;
+  const safeQuantity = Math.max(0, Number(quantity) || 0);
+  const perPiece = roundMoney(safeWidth * safeHeight * safeRate);
+  const total = roundMoney(perPiece * safeQuantity);
+  return { perPiece, total };
+}
+
 // Using client-side DPI conversion; no server-side DPI endpoint
 
 const Checkout = () => {
@@ -131,6 +141,7 @@ const Checkout = () => {
   const [showErrorOverlay, setShowErrorOverlay] = useState(false);
   const [errorCode, setErrorCode] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const [fatalErrorOverlay, setFatalErrorOverlay] = useState(null);
   const [paymentRequest, setPaymentRequest] = useState(null);
   const [paymentRequestSupported, setPaymentRequestSupported] = useState(false);
   const [authLoaded, setAuthLoaded] = useState(false);
@@ -144,6 +155,24 @@ const Checkout = () => {
   const [idbPictures, setIdbPictures] = useState([]);
   // Ref to track if Stripe elements have been mounted
   const stripeElementsMounted = useRef(false);
+
+  const incomingTotalCost = Number(safeTotalCost) || 0;
+  const effectivePicturesList = React.useMemo(() => {
+    if (Array.isArray(pictures) && pictures.length) return pictures;
+    if (Array.isArray(idbPictures) && idbPictures.length) return idbPictures;
+    return [];
+  }, [pictures, idbPictures]);
+  const calculatedSubtotal = React.useMemo(() => {
+    if (!effectivePicturesList.length) return roundMoney(incomingTotalCost);
+    const subtotal = effectivePicturesList.reduce((sum, img) => {
+      const quantity = Math.max(1, Number((typeof img === 'object' && img?.quantity != null) ? img.quantity : 1) || 1);
+      const widthIn = Number((typeof img === 'object' && img?.widthIn != null) ? img.widthIn : 0) || 0;
+      const heightIn = Number((typeof img === 'object' && img?.heightIn != null) ? img.heightIn : 0) || 0;
+      const { total } = computeRoundedItemPricing(widthIn, heightIn, costPerInch, quantity);
+      return sum + total;
+    }, 0);
+    return roundMoney(subtotal);
+  }, [effectivePicturesList, costPerInch, incomingTotalCost]);
 
   // Money rounding is handled by utils/money.roundMoney
 
@@ -235,35 +264,58 @@ const Checkout = () => {
         setChargeStripeFee(chargeStripeFee);
         console.log("📦 Loaded user data:", data);
         setAuthLoaded(true);
-
+      } else {
+        setFatalErrorOverlay({
+          code: 'CHK-002',
+          title: 'Account Data Missing',
+          message: 'We could not load your user profile. Please contact support.',
+        });
       }
     };
 
-    waitForAuth();
+    const handleAuthFailure = (err) => {
+      console.error('CHK-001 auth bootstrap error', err);
+      setFatalErrorOverlay({
+        code: 'CHK-001',
+        title: 'Checkout Initialisation Failed',
+        message: err?.message || 'Unexpected error while preparing checkout.',
+      });
+    };
+
+    waitForAuth().catch(handleAuthFailure);
 
     // Setup PaymentRequest for Apple Pay / Google Pay
     const setupPaymentRequest = async () => {
       if (!stripe) return;
 
-      const baseTotal = roundMoney(safeTotalCost || 0);
-      const feeForPr = chargeStripeFee ? roundMoney(baseTotal * 0.03) : 0;
-      const totalWithFee = roundMoney(baseTotal + feeForPr);
+      try {
+        const baseTotal = calculatedSubtotal;
+        const feeForPr = chargeStripeFee ? roundMoney(baseTotal * 0.03) : 0;
+        const totalWithFee = roundMoney(baseTotal + feeForPr);
 
-      const pr = stripe.paymentRequest({
-        country: 'US',
-        currency: 'usd',
-        total: {
-          label: net30Approved ? 'SODTF Net30 Order' : 'SODTF Stripe Order',
-          amount: Math.round(totalWithFee * 100),
-        },
-        requestPayerName: true,
-        requestPayerEmail: true,
-      });
+        const pr = stripe.paymentRequest({
+          country: 'US',
+          currency: 'usd',
+          total: {
+            label: net30Approved ? 'SODTF Net30 Order' : 'SODTF Stripe Order',
+            amount: Math.round(totalWithFee * 100),
+          },
+          requestPayerName: true,
+          requestPayerEmail: true,
+        });
 
-      const result = await pr.canMakePayment();
-      if (result) {
-        setPaymentRequest(pr);
-        setPaymentRequestSupported(true);
+        const result = await pr.canMakePayment();
+        if (result) {
+          setPaymentRequest(pr);
+          setPaymentRequestSupported(true);
+        }
+      } catch (err) {
+        console.warn('CHK-003 PaymentRequest setup failed', err);
+        setFatalErrorOverlay((prev) => prev || {
+          code: 'CHK-003',
+          title: 'Payment Request Unavailable',
+          message: 'Apple Pay / Google Pay could not be initialised on this device.',
+        });
       }
     };
 
@@ -488,8 +540,8 @@ const Checkout = () => {
 
     console.log("✅ net30Approved:", net30Approved);
     if (net30Approved) {
-      // Use safeTotalCost for pictureSubtotal
-      const pictureSubtotal = safeTotalCost || 0;
+      // Use calculatedSubtotal for pictureSubtotal
+      const pictureSubtotal = calculatedSubtotal;
       console.log("💸 Subtotal before discount:", pictureSubtotal);
 
       // Apply thousandths rounding to subtotal
@@ -535,7 +587,7 @@ const Checkout = () => {
       };
       console.log('Pictures array being sent to SubmitOrder:', effectivePictures);
 
-      const orderRes = await fetch('https://submitorder-7tdimhpb4a-uc.a.run.app', {
+      const orderRes = await fetch(process.env.REACT_APP_SUBMIT_ORDER_URL, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -563,8 +615,8 @@ const Checkout = () => {
     }
 
     try {
-      // Use safeTotalCost for pictureSubtotal
-      const pictureSubtotal = safeTotalCost || 0;
+      // Use calculatedSubtotal for pictureSubtotal
+      const pictureSubtotal = calculatedSubtotal;
       console.log("💸 Subtotal before discount:", pictureSubtotal);
 
       // Apply thousandths rounding to subtotal
@@ -587,7 +639,7 @@ const Checkout = () => {
       });
 
       const token = await auth.currentUser.getIdToken();
-      const intentRes = await fetch('https://createpaymentintent-7tdimhpb4a-uc.a.run.app', {
+      const intentRes = await fetch(process.env.REACT_APP_CREATE_PAYMENT_INTENT_URL, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -649,7 +701,7 @@ const Checkout = () => {
         generateSheetsOnServer: USE_SERVER_SHEETS,
         idToken: token,
       };
-      const orderRes = await fetch('https://submitorder-7tdimhpb4a-uc.a.run.app', {
+      const orderRes = await fetch(process.env.REACT_APP_SUBMIT_ORDER_URL, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -672,11 +724,16 @@ const Checkout = () => {
       setShowSuccessOverlay(true);
       navigate('/');
     } catch (err) {
-      console.error('Error in checkout:', err);
+      console.error('CHK-004 Error in checkout:', err);
       const code = err.code || 'ORDER_SUBMIT_FAILED';
       setErrorCode(code);
       setErrorMessage(ERROR_MESSAGES[code] || err.message || 'An unexpected error occurred.');
       setShowErrorOverlay(true);
+      setFatalErrorOverlay({
+        code: 'CHK-004',
+        title: 'Checkout Submission Failed',
+        message: err?.message || 'We hit an unexpected problem while submitting this order.',
+      });
     } finally {
       setLoading(false);
       setUploading(false);
@@ -688,6 +745,38 @@ const Checkout = () => {
     <div style={{
       height: 'stretch',
     }}>
+
+      {fatalErrorOverlay && (
+        <Box sx={{
+          position: 'fixed',
+          inset: 0,
+          backgroundColor: 'rgba(0,0,0,0.7)',
+          zIndex: 1600,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          px: 2,
+        }}>
+          <Paper elevation={12} sx={{ maxWidth: 480, width: '100%', p: 3, borderRadius: 3, textAlign: 'center' }}>
+            <Typography variant="h5" sx={{ fontWeight: 700, mb: 1 }}>
+              {fatalErrorOverlay.title || 'Checkout Error'}
+            </Typography>
+            <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
+              Code {fatalErrorOverlay.code}
+            </Typography>
+            <Typography variant="body1" sx={{ mb: 3 }}>
+              {fatalErrorOverlay.message || 'Something unexpected happened.'}
+            </Typography>
+            <Button
+              variant="contained"
+              color="secondary"
+              onClick={() => setFatalErrorOverlay(null)}
+            >
+              Dismiss
+            </Button>
+          </Paper>
+        </Box>
+      )}
 
       {loading && (
         <Box sx={{
@@ -931,14 +1020,17 @@ const Checkout = () => {
               fontSize: '1.3rem' // space the content & the button apart
             }}>
               <p>
-                Total pictures: {((Array.isArray(pictures) && pictures.length) ? pictures : idbPictures)
-                  .reduce((acc, pic) => acc + (pic.quantity || 1), 0)}
+                Total pictures: {effectivePicturesList
+                  .reduce((acc, img) => {
+                    const quantity = Math.max(1, Number((typeof img === 'object' && img?.quantity != null) ? img.quantity : 1) || 1);
+                    return acc + quantity;
+                  }, 0)}
               </p>
               <p>
-                Cost per Square Inch: ${costPerInch.toFixed(2)}
+                Cost per Square Inch: ${roundMoney(costPerInch).toFixed(2)}
               </p>
               {chargeStripeFee && (
-                <p>Stripe Fee: ${roundMoney((roundMoney(safeTotalCost) * 0.03)).toFixed(2)}</p>
+                <p>Stripe Fee: ${roundMoney(calculatedSubtotal * 0.03).toFixed(2)}</p>
               )}
 
               <Box>
@@ -946,10 +1038,10 @@ const Checkout = () => {
               </Box>
               <Typography variant="h6">
                 {(() => {
-                  const subtotalDisp = roundMoney(safeTotalCost);
+                  const subtotalDisp = calculatedSubtotal;
                   const feeDisp = chargeStripeFee ? roundMoney(subtotalDisp * 0.03) : 0;
                   const totalDisp = roundMoney(subtotalDisp + feeDisp);
-                  return `Total Cost: $${totalDisp.toFixed(2)}`;
+                  return `Total Cost: $${roundMoney(totalDisp).toFixed(2)}`;
                 })()}
               </Typography>
 
@@ -974,32 +1066,102 @@ const Checkout = () => {
                     }
                   }}
                 >
-                  {showPreviews ? "Hide Canvas" : "View Canvas"}
+                  {showPreviews ? "Hide Pictures" : "View Pictures"}
                 </Button>
               </Box>
 
-              {showPreviews && (
-                <Box sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', gap: 2 }}>
-                  {((Array.isArray(canvasImages) && canvasImages.length) ? canvasImages : idbCanvasImages).length > 0 ? (
-                    ((Array.isArray(canvasImages) && canvasImages.length) ? canvasImages : idbCanvasImages).map((img, index) => {
-                      const originalUrl = typeof img === 'string' ? img : img.url;
-                      const displayUrl = (previewObjectUrls && previewObjectUrls[index]) ? previewObjectUrls[index] : originalUrl;
-                      return (
-                        <Box key={index} sx={{ width: 'calc(33.33% - 16px)', minWidth: 180 }}>
-                          <img
-                            src={displayUrl}
-                            alt={`Canvas Preview ${index + 1}`}
-                            style={{ width: '100%', height: 'auto', border: '1px dashed #23232346', cursor: 'pointer' }}
-                            onClick={() => setEnlargedPreview(displayUrl)}
-                          />
-                        </Box>
-                      );
-                    })
-                  ) : (
-                    <Typography variant="body2">No previews available</Typography>
-                  )}
-                </Box>
-              )}
+              {showPreviews && (() => {
+                const pictureList = effectivePicturesList;
+                return (
+                  <Box sx={{ mt: 2 }}>
+                    {pictureList.length > 0 ? (
+                      <Stack spacing={2}>
+                        {pictureList.map((img, index) => {
+                          const baseUrl = typeof img === 'string' ? img : (img?.file || img?.url || img?.src);
+                          const displayUrl = (previewObjectUrls && previewObjectUrls[index]) ? previewObjectUrls[index] : baseUrl;
+                          const name = (typeof img === 'object' && img?.name) ? img.name : `Picture ${index + 1}`;
+                          const quantity = Math.max(1, Number((typeof img === 'object' && img?.quantity != null) ? img.quantity : 1) || 1);
+                          const widthIn = Number((typeof img === 'object' && img?.widthIn != null) ? img.widthIn : 0) || 0;
+                          const heightIn = Number((typeof img === 'object' && img?.heightIn != null) ? img.heightIn : 0) || 0;
+                          const dimensionLabel = (widthIn && heightIn)
+                            ? `${roundSize(widthIn).toFixed(2)}" × ${roundSize(heightIn).toFixed(2)}"`
+                            : '—';
+                          const { total: itemTotal } = computeRoundedItemPricing(widthIn, heightIn, costPerInch, quantity);
+                          const hasImage = Boolean(displayUrl);
+
+                          return (
+                            <Box
+                              key={index}
+                              sx={{
+                                display: 'flex',
+                                gap: 2,
+                                alignItems: 'stretch',
+                                border: '1px solid #e0e0e0',
+                                borderRadius: 2,
+                                p: 2,
+                                backgroundColor: '#fafafa',
+                              }}
+                            >
+                              {hasImage ? (
+                                <Box
+                                  component="img"
+                                  src={displayUrl}
+                                  alt={name}
+                                  onClick={() => displayUrl && setEnlargedPreview(displayUrl)}
+                                  sx={{
+                                    width: 96,
+                                    height: 96,
+                                    objectFit: 'cover',
+                                    borderRadius: 1,
+                                    border: '1px dashed #23232346',
+                                    cursor: displayUrl ? 'pointer' : 'default',
+                                    backgroundColor: '#f5f5f5',
+                                  }}
+                                />
+                              ) : (
+                                <Box
+                                  sx={{
+                                    width: 96,
+                                    height: 96,
+                                    borderRadius: 1,
+                                    border: '1px dashed #23232346',
+                                    backgroundColor: '#f0f0f0',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    color: '#777',
+                                    fontSize: '0.75rem',
+                                    textAlign: 'center',
+                                    px: 1,
+                                  }}
+                                >
+                                  No preview
+                                </Box>
+                              )}
+                              <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 0.5 }}>
+                                <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                                  {name}
+                                </Typography>
+                                <Typography variant="body2" color="text.secondary">
+                                  Quantity: {quantity}
+                                </Typography>
+                                <Typography variant="body2" color="text.secondary">
+                                  Dimensions: {dimensionLabel}
+                                </Typography>
+                                <Typography variant="body2" color="text.secondary">
+                                  Total Price: ${roundMoney(itemTotal).toFixed(2)}
+                                </Typography>
+                              </Box>
+                            </Box>
+                          );
+                        })}
+                      </Stack>
+                    ) : (
+                      <Typography variant="body2">No pictures available</Typography>
+                    )}
+                  </Box>
+                );
+              })()}
               {/* Enlarged preview overlay */}
               {enlargedPreview && (
                 <Box

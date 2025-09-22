@@ -34,7 +34,7 @@ function Signup() {
     e.preventDefault();
     setLoading(true);
     try {
-      const response = await axios.post('https://createaccount-7tdimhpb4a-uc.a.run.app', {
+      const response = await axios.post(process.env.REACT_APP_CREATE_ACCOUNT_URL, {
         email: form.email,
         password: form.password,
         firstName: form.firstName,

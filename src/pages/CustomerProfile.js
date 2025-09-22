@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { auth, db } from '../firebase';
 import { doc, getDoc, collection, getDocs, query, where } from 'firebase/firestore';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
@@ -26,6 +27,9 @@ function CustomerProfile() {
   const [userInvoices, setInvoiceFiles] = useState([]); // kept for future use if needed
   const [useArtOrders, setUserArtOrders] = useState([]);
   const [selectedPage, setSelectedPage] = useState('profile');
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [selectedOrderId, setSelectedOrderId] = useState('');
   const [loading, setLoading] = useState(true);
   const [selectedImage, setSelectedImage] = useState(null);
 
@@ -116,6 +120,29 @@ function CustomerProfile() {
     fetchInvoices();
   }, [userData]);
 
+  // Sync selected page and order with URL
+  useEffect(() => {
+    const path = location.pathname || '';
+    const afterProfile = path.startsWith('/profile') ? path.slice('/profile'.length) : path;
+    const parts = afterProfile.split('/').filter(Boolean);
+    if (parts[0] === 'orders') {
+      setSelectedPage('orders');
+      setSelectedOrderId(parts[1] || '');
+    } else if (parts[0] === 'images') {
+      setSelectedPage('images');
+      setSelectedOrderId('');
+    } else if (parts[0] === 'art') {
+      setSelectedPage('art');
+      setSelectedOrderId('');
+    } else if (parts[0] === 'invoices') {
+      setSelectedPage('invoices');
+      setSelectedOrderId('');
+    } else {
+      setSelectedPage('profile');
+      setSelectedOrderId('');
+    }
+  }, [location.pathname]);
+
   const handleLogout = () => {
     signOut(auth)
       .then(() => {
@@ -142,6 +169,15 @@ function CustomerProfile() {
     );
   }
 
+  // Navigation helpers
+  const goTo = (segment) => {
+    if (segment === 'orders') navigate('/profile/orders');
+    else if (segment === 'images') navigate('/profile/images');
+    else if (segment === 'art') navigate('/profile/art');
+    else if (segment === 'invoices') navigate('/profile/invoices');
+    else navigate('/profile');
+  };
+
   return (
     <div className="admin-container">
       <nav className="sidebar">
@@ -150,7 +186,7 @@ function CustomerProfile() {
             <button
               key={valueKey}
               className={`nav-item ${selectedPage === valueKey ? 'active' : ''}`}
-              onClick={() => setSelectedPage(valueKey)}
+              onClick={() => goTo(valueKey)}
             >
               <span className="nav-icon">{Icon ? <Icon /> : null}</span>
               <span>{name}</span>
@@ -178,7 +214,12 @@ function CustomerProfile() {
             <div className="ao-card__header">
               <div className="ao-card__title">DTF Orders</div>
             </div>
-            <OrderHistory userOrders={userOrders} />
+            <OrderHistory
+              userOrders={userOrders}
+              selectedOrderId={selectedOrderId}
+              onOrderOpen={(id) => navigate(`/profile/orders/${id}`)}
+              onOrderClose={() => navigate('/profile/orders')}
+            />
           </div>
         )}
 

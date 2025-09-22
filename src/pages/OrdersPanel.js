@@ -428,6 +428,7 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
                   <div className="op-cell op-cell--total">Total</div>
                   <div className="op-cell op-cell--items">Items</div>
                   <div className="op-cell op-cell--fulfillment">Fulfilment</div>
+                  <div className="op-cell op-cell--payment">Payment</div>
                   <div className="op-cell op-cell--action">Action</div>
                 </div>
 
