@@ -332,7 +332,7 @@ exports.submitOrder = onRequest(
     const generateUniqueId = async () => {
       // Fast O(1) existence checks; avoid listing whole collection
       for (let i = 0; i < 20; i++) {
-        const id = Math.floor(10000000 + Math.random() * 90000000).toString();
+        const id = Math.floor(100000000 + Math.random() * 900000000).toString();
         const ref = db.collection('orders').doc(id);
         const snap = await ref.get();
         if (!snap.exists) return id;

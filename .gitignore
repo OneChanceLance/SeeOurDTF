@@ -27,3 +27,4 @@ src/.env
 server/functions/serviceAccountKey.json
 server/firebaseAdmin.js
 .firebase
+.firebase/hosting.YnVpbGQ.cache
