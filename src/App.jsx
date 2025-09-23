@@ -18,6 +18,7 @@ import ContactPage from "./pages/ContactPage";
 import ArtServicesTemp from "./pages/ArtServicesTemp";
 import ArtServices from "./pages/ArtServices";
 import RouteAnalytics from "./components/RouteAnalytics";
+import DesignStudioPage from "./pages/DesignStudioPage";
 
 function App() {
   return (
@@ -42,6 +43,7 @@ function App() {
           <Route path="/contact" element={<ContactPage />} />
           <Route path="/art-services" element={<ArtServicesTemp />} />
           <Route path="/art" element={<ArtServices />} />
+          <Route path="/design-studio" element={<DesignStudioPage />} />
           <Route path="/orders" element={<Navigate to="/profile/orders" replace />} />
         </Routes>
       </main>

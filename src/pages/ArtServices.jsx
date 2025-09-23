@@ -20,7 +20,7 @@ import {
 } from "firebase/firestore";
 import { v4 as uuidv4 } from "uuid"; // to generate unique file IDs
 import { getAuth } from "firebase/auth";
-import { Box, Typography, Button, TextField } from "@mui/material";
+import { Box, Typography, Button } from "@mui/material";
 import { useNavigate } from "react-router-dom";
 import SendButton from "../components/ArtPage/SendButton";
 import ErrorFileType from "../components/ArtPage/ErrorFileType";
@@ -196,7 +196,7 @@ export default function ArtServices() {
           style={{
             display: "flex",
             flexDirection: { sm: "column", m: "row" }, // Make it a row
-            height: "100vh",
+            minHeight: "70vh",
           }}
         >
           {/* Left Column */}
@@ -335,6 +335,57 @@ export default function ArtServices() {
               </li>
             </ul>
           </div>
+        </div>
+        <div
+          style={{
+            padding: "4rem 6% 5rem",
+            background: "linear-gradient(135deg, rgba(148,201,64,0.1), rgba(90,104,114,0.08))",
+          }}
+        >
+          <Box
+            sx={{
+              maxWidth: 960,
+              margin: "0 auto",
+              textAlign: "center",
+              p: { xs: 3, md: 5 },
+              backgroundColor: "rgba(255,255,255,0.9)",
+              borderRadius: 4,
+              boxShadow: "0 18px 40px rgba(15, 23, 42, 0.12)",
+            }}
+          >
+            <Typography
+              variant="h4"
+              component="h2"
+              sx={{
+                fontFamily: "Anek Latin",
+                fontWeight: 700,
+                color: "#1F2937",
+              }}
+            >
+              Design Studio – Make Your Own Art
+            </Typography>
+            <Typography
+              variant="body1"
+              sx={{
+                mt: 1.5,
+                color: "#5A6872",
+                maxWidth: 680,
+                margin: "0 auto",
+                lineHeight: 1.7,
+              }}
+            >
+              Start with a blank canvas, drop in icons from our library, upload your graphics, and tweak every color and layer before sending it to print.
+            </Typography>
+            <Button
+              variant="contained"
+              color="success"
+              size="large"
+              sx={{ mt: 3, px: 4, py: 1.5, fontWeight: 600 }}
+              onClick={() => navigate("/design-studio")}
+            >
+              Launch Design Studio
+            </Button>
+          </Box>
         </div>
         {success && <OrderSent onClick={() => navigate("/")} />}
       </div>
