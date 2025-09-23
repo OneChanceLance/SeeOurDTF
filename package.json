@@ -26,6 +26,7 @@
     "axios": "^1.8.4",
     "buffer": "^6.0.3",
     "changedpi": "^1.0.4",
+    "fabric": "^6.7.1",
     "file-saver": "^2.0.5",
     "firebase": "^11.6.0",
     "idb-keyval": "^6.2.2",
