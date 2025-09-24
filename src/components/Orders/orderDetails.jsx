@@ -871,16 +871,19 @@ export default function OrderDetails({
       const oid = selectedOrder?.id;
       if (!oid) return;
       const total = Number(
-        selectedOrder?.total ?? selectedOrder?.amount ?? selectedOrder?.price ?? 0
+        selectedOrder?.total ??
+          selectedOrder?.amount ??
+          selectedOrder?.price ??
+          0
       );
-      await updateDoc(doc(db, 'orders', oid), {
+      await updateDoc(doc(db, "orders", oid), {
         amountPaid: total,
-        paymentStatus: 'paid',
+        paymentStatus: "paid",
       });
-      alert('Order marked as paid.');
+      alert("Order marked as paid.");
     } catch (e) {
-      console.error('Failed to mark as paid', e);
-      alert('Failed to mark as paid.');
+      console.error("Failed to mark as paid", e);
+      alert("Failed to mark as paid.");
     }
   };
 
@@ -1019,7 +1022,7 @@ export default function OrderDetails({
       {/* header */}
       <div className="od-head">
         <div className="od-title">
-          <button className="op-link od-back" onClick={onBack}>
+          <button className="op-btn op-btn--ghost od-back" onClick={onBack}>
             ← Back
           </button>
           <h2>Order ID: {selectedOrder.id}</h2>
@@ -1334,12 +1337,15 @@ export default function OrderDetails({
           <section className="od-card">
             <div className="od-card__header">
               <div className="od-card__title">Order Summary</div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <span className={paymentInfo.cls}>
                   Payment {paymentInfo.success ? "received" : "pending"}
                 </span>
                 {!paymentInfo.success && (
-                  <button className="op-btn op-btn--primary" onClick={markOrderAsPaid}>
+                  <button
+                    className="op-btn op-btn--primary"
+                    onClick={markOrderAsPaid}
+                  >
                     Mark Paid
                   </button>
                 )}

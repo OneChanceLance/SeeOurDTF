@@ -196,7 +196,7 @@ export default function ArtServices() {
           style={{
             display: "flex",
             flexDirection: { sm: "column", m: "row" }, // Make it a row
-            minHeight: "70vh",
+            minHeight: "50vh",
           }}
         >
           {/* Left Column */}
@@ -204,7 +204,8 @@ export default function ArtServices() {
             style={{
               marginLeft: "5%",
               width: "300px",
-              padding: "2rem",
+              padding: "1rem",
+              height: "50vh",
               display: "flex",
               flexDirection: "column",
               alignItems: "center",
@@ -246,15 +247,16 @@ export default function ArtServices() {
           <div
             style={{
               flex: 1,
-              padding: "2rem",
-              overflowY: "auto",
+              padding: "1rem",
+              height: "50vh",
+              overflowY: "scroll",
             }}
           >
             <div
               style={{
                 display: "flex",
                 flexDirection: "row",
-                gap: "2rem",
+
                 flexWrap: "wrap",
                 justifyContent: "center",
               }}
@@ -271,23 +273,18 @@ export default function ArtServices() {
                 />
               ))}
             </div>
-
-            {files.length > 0 && (
-              <div style={{ marginTop: "2rem" }}>
-                <SendButton onClick={handleSubmit} disabled={!canSubmit} />
-              </div>
-            )}
           </div>
+
           {/* Right Column */}
           <div
             style={{
               marginRight: "5%",
               width: "300px",
-              padding: "2rem",
+              padding: "1rem",
               display: "flex",
               flexDirection: "column",
               alignItems: "center",
-
+              height: "50vh",
               fontWeight: "bold",
               fontSize: "1rem",
             }}
@@ -336,10 +333,18 @@ export default function ArtServices() {
             </ul>
           </div>
         </div>
+        <div style={{ paddingBottom: "1rem" }}>
+          {files.length > 0 && (
+            <div style={{ marginTop: "2rem" }}>
+              <SendButton onClick={handleSubmit} disabled={!canSubmit} />
+            </div>
+          )}
+        </div>
         <div
           style={{
             padding: "4rem 6% 5rem",
-            background: "linear-gradient(135deg, rgba(148,201,64,0.1), rgba(90,104,114,0.08))",
+            background:
+              "linear-gradient(135deg, rgba(148,201,64,0.1), rgba(90,104,114,0.08))",
           }}
         >
           <Box
@@ -374,7 +379,9 @@ export default function ArtServices() {
                 lineHeight: 1.7,
               }}
             >
-              Start with a blank canvas, drop in icons from our library, upload your graphics, and tweak every color and layer before sending it to print.
+              Start with a blank canvas, drop in icons from our library, upload
+              your graphics, and tweak every color and layer before sending it
+              to print.
             </Typography>
             <Button
               variant="contained"

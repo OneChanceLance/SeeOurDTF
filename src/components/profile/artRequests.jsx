@@ -23,8 +23,30 @@ import ArtCard from "./artOrders/artCard";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "../../firebase";
 
-// Set to true for test mode (pretend payments always succeed)
-const TEST_PAYMENT_SUCCESS = true;
+const flag = (value) => String(value || '').toLowerCase() === 'true';
+
+const STRIPE_TEST_MODE = flag(process.env.REACT_APP_STRIPE_TEST_MODE);
+const USE_EMULATORS = flag(process.env.REACT_APP_USE_EMULATORS);
+const FUNCTIONS_BASE_URL = (process.env.REACT_APP_FUNCTIONS_BASE_URL || '').replace(/\/$/, '');
+
+const createEndpointList = (envUrl, suffix) => {
+  const endpoints = [];
+  if (USE_EMULATORS && FUNCTIONS_BASE_URL) {
+    endpoints.push(`${FUNCTIONS_BASE_URL}/${suffix}`);
+  }
+  if (envUrl) {
+    endpoints.push(envUrl);
+  }
+  return Array.from(new Set(endpoints.filter(Boolean)));
+};
+
+const PAYMENT_INTENT_ENDPOINTS = createEndpointList(
+  process.env.REACT_APP_CREATE_PAYMENT_INTENT_URL,
+  'createPaymentIntent'
+);
+
+const isEmulatorEndpoint = (url) =>
+  USE_EMULATORS && FUNCTIONS_BASE_URL && typeof url === 'string' && url.startsWith(FUNCTIONS_BASE_URL);
 
 export default function ArtHistory({ userOrders }) {
   const [selectedOrder, setSelectedOrder] = useState(null);
@@ -80,7 +102,7 @@ export default function ArtHistory({ userOrders }) {
   useEffect(() => {
     if (selectedOrder?.images?.length) {
       selectedOrder.images.forEach((img, i) => {
-        const src = typeof img === 'string' ? img : img?.url || '';
+        const src = typeof img === "string" ? img : img?.url || "";
         loadImageDimensions(src, i);
       });
     }
@@ -422,11 +444,15 @@ export default function ArtHistory({ userOrders }) {
                       borderLeft: "5px solid #94C940",
                       cursor: "pointer",
                     }}
-                    onClick={() => setPreviewImage(typeof img === 'string' ? img : (img?.url || ''))}
+                    onClick={() =>
+                      setPreviewImage(
+                        typeof img === "string" ? img : img?.url || ""
+                      )
+                    }
                   >
                     <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
                       <img
-                        src={typeof img === 'string' ? img : (img?.url || '')}
+                        src={typeof img === "string" ? img : img?.url || ""}
                         alt={img?.name || `Image ${i + 1}`}
                         style={{
                           width: 60,
@@ -736,12 +762,6 @@ export default function ArtHistory({ userOrders }) {
             }}
             onClick={async () => {
               setCardError(null);
-              if (TEST_PAYMENT_SUCCESS) {
-                setTimeout(() => {
-                  handlePaymentSuccess();
-                }, 900);
-                return;
-              }
               const stripe = window.stripeInstance;
               const elements = window.stripeElements;
               if (!stripe || !elements) {
@@ -763,23 +783,62 @@ export default function ArtHistory({ userOrders }) {
               }
 
               try {
-                const token = await auth.currentUser.getIdToken();
-                const response = await fetch(
-                  "https://createpaymentintent-7tdimhpb4a-uc.a.run.app",
-                  {
-                    method: "POST",
-                    headers: {
-                      "Content-Type": "application/json",
-                      Authorization: `Bearer ${token}`,
-                    },
-                    body: JSON.stringify(selectedOrder?.total?.toFixed(2)),
-                  }
+                const currentUser = auth.currentUser;
+                const token = !STRIPE_TEST_MODE && currentUser
+                  ? await currentUser.getIdToken(true)
+                  : null;
+                if (!STRIPE_TEST_MODE && !token) {
+                  setCardError("You must be signed in to complete payment.");
+                  return;
+                }
+                const amountCents = Math.round(
+                  Math.max(0, Number(selectedOrder?.total || 0)) * 100
                 );
 
-                const data = await response.json();
+                if (!PAYMENT_INTENT_ENDPOINTS.length) {
+                  setCardError('Payment service not configured. Please contact support.');
+                  return;
+                }
 
-                if (data.error) {
-                  setCardError(data.error);
+                let data = null;
+                let lastError = null;
+                for (const endpoint of PAYMENT_INTENT_ENDPOINTS) {
+                  if (!token && !isEmulatorEndpoint(endpoint) && STRIPE_TEST_MODE) {
+                    continue;
+                  }
+                  try {
+                    const response = await fetch(endpoint, {
+                      method: "POST",
+                      headers: {
+                        "Content-Type": "application/json",
+                        ...(STRIPE_TEST_MODE && isEmulatorEndpoint(endpoint)
+                          ? { "X-Stripe-Test-Mode": "true" }
+                          : {}),
+                        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                      },
+                      body: JSON.stringify({ amount: amountCents }),
+                    });
+
+                    if (!response.ok) {
+                      const text = await response.text();
+                      throw new Error(text || `HTTP ${response.status}`);
+                    }
+
+                    data = await response.json();
+                    if (data?.error) {
+                      throw new Error(data.error);
+                    }
+                    break;
+                  } catch (err) {
+                    lastError = err;
+                    console.warn('Payment intent request failed for', endpoint, err);
+                  }
+                }
+
+                if (!data) {
+                  setCardError(
+                    lastError?.message || 'Unable to reach payment service. Please try again.'
+                  );
                   return;
                 }
 

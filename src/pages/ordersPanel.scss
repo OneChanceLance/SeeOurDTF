@@ -190,6 +190,9 @@
 .op-cell--order,
 .op-cell--customer,
 .op-cell--items,
+.op-cell--fulfillment,
+.op-cell--action,
+.op-cell--status,
 .op-cell--payment {
   color: var(--op-sub);
 }
@@ -246,6 +249,12 @@
   background: #fff7ed;
   color: #c2410c;
   border-color: #fed7aa;
+}
+
+.op-pill--status-due {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border-color: #bfdbfe;
 }
 
 .op-pill--status-downloaded {

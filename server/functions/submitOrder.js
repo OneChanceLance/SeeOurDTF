@@ -1,10 +1,43 @@
 // functions/index.js
 const { onRequest } = require("firebase-functions/v2/https");
-const { admin, db } = require("./firebaseAdmin");
+const { admin, db, FieldValue } = require("./firebaseAdmin");
 const { USE_SERVER_SHEETS_DEFAULT } = require('./serverConfig');
 const { generateSheetsServerSide } = require('./utils/sheetGeneration');
 const { defineSecret } = require("firebase-functions/params");
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
+
+const envBool = (value, fallback = false) => {
+  if (value === undefined) return fallback;
+  const normalized = String(value).toLowerCase();
+  if (["true", "1", "yes", "on"].includes(normalized)) return true;
+  if (["false", "0", "no", "off"].includes(normalized)) return false;
+  return fallback;
+};
+
+const STRIPE_TEST_SECRET = process.env.STRIPE_TEST_SECRET || "sk_test_21SkYlIyCI29Zyos0d5rykuz";
+const allowTestModeWithoutAuth = envBool(
+  process.env.ALLOW_STRIPE_TEST_MODE,
+  !!(process.env.FUNCTIONS_EMULATOR || process.env.NODE_ENV !== 'production')
+);
+
+const isTestModeRequest = (req) => {
+  const header = req.headers['x-stripe-test-mode'];
+  if (header !== undefined) {
+    return String(header).toLowerCase() === 'true';
+  }
+  return false;
+};
+
+const resolveStripeSecret = (testMode = false) => {
+  if (testMode) return STRIPE_TEST_SECRET;
+  try {
+    const secret = STRIPE_SECRET_KEY.value();
+    if (secret) return secret;
+  } catch (err) {
+    console.warn('⚠️ Using fallback Stripe test secret key:', err?.message || err);
+  }
+  return STRIPE_TEST_SECRET;
+};
 
 const TestMode = false; // Set this to true to disable invoice creation
 const IN_EMULATOR = !!(process.env.FUNCTIONS_EMULATOR || process.env.FIREBASE_AUTH_EMULATOR_HOST);
@@ -200,11 +233,14 @@ exports.submitOrder = onRequest(
     // CORS headers
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Emulator-UID");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Emulator-UID, X-Stripe-Test-Mode");
 
     if (req.method === "OPTIONS") {
       return res.status(204).send("");
     }
+
+    const testMode = isTestModeRequest(req);
+    const skipAuthForTest = testMode && allowTestModeWithoutAuth;
 
     // Firebase token verification
     const authHeader = req.headers.authorization || "";
@@ -217,13 +253,16 @@ exports.submitOrder = onRequest(
     const isEmulator = !!(process.env.FUNCTIONS_EMULATOR || process.env.FIREBASE_AUTH_EMULATOR_HOST);
     let userId;
     if (!idToken) {
-      if (isEmulator) {
-        // Allow emulator test requests to pass a UID without verifying a token
+      if (skipAuthForTest || isEmulator) {
+        // Allow test/emulator requests to provide a UID explicitly
         userId = req.headers['x-emulator-uid'] || req.body?.emulatorUid || req.body?.customerId;
         if (!userId) {
-          return res.status(401).json({ message: "Unauthorized: Missing token (emulator). Provide X-Emulator-UID or emulatorUid." });
+          userId = testMode ? 'stripe-test-user' : null;
         }
-        console.warn('⚠️ Emulator auth bypass: using provided UID =', userId);
+        if (!userId) {
+          return res.status(401).json({ message: "Unauthorized: Missing token" });
+        }
+        console.warn('⚠️ Auth bypass active (test/emulator). Using UID =', userId);
       } else {
         return res.status(401).json({ message: "Unauthorized: Missing token" });
       }
@@ -233,14 +272,13 @@ exports.submitOrder = onRequest(
         userId = decoded.uid;
         console.log("🔐 Firebase token verified for user:", userId);
       } catch (err) {
-        if (isEmulator) {
-          // Allow bypass when running emulator if a fallback UID is present
-          userId = req.headers['x-emulator-uid'] || req.body?.emulatorUid || req.body?.customerId;
+        if (skipAuthForTest || isEmulator) {
+          userId = req.headers['x-emulator-uid'] || req.body?.emulatorUid || req.body?.customerId || (testMode ? 'stripe-test-user' : null);
           if (!userId) {
             console.error('❌ Token verification failed:', err?.message || err);
             return res.status(403).json({ message: "Unauthorized: Invalid token" });
           }
-          console.warn('⚠️ Emulator auth bypass after token verify fail. Using UID =', userId);
+          console.warn('⚠️ Auth bypass after token verification failure. Using UID =', userId);
         } else {
           console.error('❌ Token verification failed:', err?.message || err);
           return res.status(403).json({ message: "Unauthorized: Invalid token" });
@@ -313,7 +351,7 @@ exports.submitOrder = onRequest(
 
     if (!isNet30) {
       try {
-        const stripe = require("stripe")(STRIPE_SECRET_KEY.value());
+        const stripe = require("stripe")(resolveStripeSecret(testMode));
         const paymentIntent = await stripe.paymentIntents.retrieve(
           paymentIntentId
         );
@@ -354,7 +392,7 @@ exports.submitOrder = onRequest(
       invoiceNumber,
       paymentTerms,
       status: "Pending",
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      createdAt: FieldValue.serverTimestamp(),
     };
 
     console.log("📝 Creating Firestore pre-order:", {
@@ -556,7 +594,7 @@ exports.submitOrder = onRequest(
 
             if (stackedOrderSnap.exists) {
               await stackedOrderRef.update({
-                orders: admin.firestore.FieldValue.arrayUnion(orderId),
+                orders: FieldValue.arrayUnion(orderId),
 
               });
             } else {
