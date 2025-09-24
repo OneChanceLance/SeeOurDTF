@@ -15,7 +15,7 @@
     "storage": { "port": 9199 },
     "auth": { "port": 9099 },
     "database": { "port": 9000 },
-    "pubsub": { "port": 8081 },
+    "pubsub": { "port": 8083 },
     "ui": { "enabled": true }
   },
   "hosting": {
