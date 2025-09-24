@@ -13,6 +13,36 @@ import { getStorage, ref, uploadString, getDownloadURL } from 'firebase/storage'
 import { roundMoney, roundSize } from '../utils/money';
 import { USE_SERVER_SHEETS } from '../config/featureFlags';
 
+const envFlag = (value) => String(value || '').toLowerCase() === 'true';
+
+const STRIPE_TEST_MODE = envFlag(process.env.REACT_APP_STRIPE_TEST_MODE);
+const USE_EMULATORS = envFlag(process.env.REACT_APP_USE_EMULATORS);
+const FUNCTIONS_BASE_URL = (process.env.REACT_APP_FUNCTIONS_BASE_URL || '').replace(/\/$/, '');
+
+const REMOTE_PAYMENT_INTENT_URL = 'https://createpaymentintent-7tdimhpb4a-uc.a.run.app';
+const REMOTE_SUBMIT_ORDER_URL = 'https://submitorder-7tdimhpb4a-uc.a.run.app';
+const ENV_PAYMENT_INTENT_URL = process.env.REACT_APP_CREATE_PAYMENT_INTENT_URL;
+const ENV_SUBMIT_ORDER_URL = process.env.REACT_APP_SUBMIT_ORDER_URL;
+
+const PAYMENT_INTENT_BASE_URL = ENV_PAYMENT_INTENT_URL || REMOTE_PAYMENT_INTENT_URL;
+const SUBMIT_ORDER_BASE_URL = ENV_SUBMIT_ORDER_URL || REMOTE_SUBMIT_ORDER_URL;
+
+const PAYMENT_INTENT_ENDPOINT = USE_EMULATORS && FUNCTIONS_BASE_URL
+  ? `${FUNCTIONS_BASE_URL}/createPaymentIntent`
+  : PAYMENT_INTENT_BASE_URL;
+const SUBMIT_ORDER_ENDPOINT = USE_EMULATORS && FUNCTIONS_BASE_URL
+  ? `${FUNCTIONS_BASE_URL}/submitOrder`
+  : SUBMIT_ORDER_BASE_URL;
+
+const PAYMENT_INTENT_ENDPOINTS = Array.from(new Set([
+  PAYMENT_INTENT_ENDPOINT,
+  REMOTE_PAYMENT_INTENT_URL,
+]));
+const SUBMIT_ORDER_ENDPOINTS = Array.from(new Set([
+  SUBMIT_ORDER_ENDPOINT,
+  REMOTE_SUBMIT_ORDER_URL,
+]));
+
 // ---- IndexedDB helpers for large checkout payloads ----
 function openCheckoutDb() {
   return new Promise((resolve, reject) => {
@@ -137,6 +167,8 @@ const Checkout = () => {
   const [previewObjectUrls, setPreviewObjectUrls] = useState([]);
   const [discountPercent, setDiscountPercent] = useState(0);
   const [showSuccessOverlay, setShowSuccessOverlay] = useState(false);
+  // Store created order id for overlay and navigation
+  const [createdOrderId, setCreatedOrderId] = useState(null);
   // Error overlay state
   const [showErrorOverlay, setShowErrorOverlay] = useState(false);
   const [errorCode, setErrorCode] = useState('');
@@ -559,7 +591,12 @@ const Checkout = () => {
       console.log("🧮 Stripe Total (subtotal + stripeFee):", localTotal);
       console.log("🧮 Net 30 Total:", localTotal);
 
-      const token = await auth.currentUser.getIdToken();
+      const token = !STRIPE_TEST_MODE && auth.currentUser
+        ? await auth.currentUser.getIdToken()
+        : null;
+      if (!STRIPE_TEST_MODE && !token) {
+        throw { code: 'AUTH_REQUIRED', message: 'You must be signed in to submit this order.' };
+      }
       const buildGroupsFromUrls = (urls = []) => {
         const counts = new Map();
         urls.forEach(u => { if (u) counts.set(u, (counts.get(u) || 0) + 1); });
@@ -583,20 +620,51 @@ const Checkout = () => {
         pictures: effectivePictures,
         // Route sheet generation per feature flag
         generateSheetsOnServer: USE_SERVER_SHEETS,
-        idToken: token,
+        ...(token ? { idToken: token } : {}),
       };
       console.log('Pictures array being sent to SubmitOrder:', effectivePictures);
 
-      const orderRes = await fetch(process.env.REACT_APP_SUBMIT_ORDER_URL, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify(orderPayload)
-      });
+      let submitSuccess = false;
+      let lastSubmitError = null;
+      for (const endpoint of SUBMIT_ORDER_ENDPOINTS) {
+        if (!token && endpoint === REMOTE_SUBMIT_ORDER_URL && STRIPE_TEST_MODE) {
+          continue;
+        }
+        try {
+          const headers = {
+            'Content-Type': 'application/json',
+          };
+          if (STRIPE_TEST_MODE && endpoint !== REMOTE_SUBMIT_ORDER_URL) {
+            headers['X-Stripe-Test-Mode'] = 'true';
+          }
+          if (token) {
+            headers.Authorization = `Bearer ${token}`;
+          }
+          const orderRes = await fetch(endpoint, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(orderPayload),
+          });
+          if (!orderRes.ok) {
+            const text = await orderRes.text();
+            throw new Error(text || `HTTP ${orderRes.status}`);
+          }
+          // Parse returned order id if present
+          const json = await orderRes.json().catch(() => null);
+          if (json && json.orderId) {
+            setCreatedOrderId(json.orderId);
+          }
+          submitSuccess = true;
+          break;
+        } catch (err) {
+          lastSubmitError = err;
+          console.warn('Submit order request failed for', endpoint, err);
+        }
+      }
 
-      if (!orderRes.ok) throw new Error('Failed to submit Net 30 order');
+      if (!submitSuccess) {
+        throw lastSubmitError || new Error('Failed to submit Net 30 order');
+      }
       // Fire Google Analytics purchase event
       gtag('event', 'purchase', {
         transaction_id: orderPayload.invoiceNumber.toString(),
@@ -638,21 +706,55 @@ const Checkout = () => {
         total: localTotal
       });
 
-      const token = await auth.currentUser.getIdToken();
-      const intentRes = await fetch(process.env.REACT_APP_CREATE_PAYMENT_INTENT_URL, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          amount: Math.round(localTotal * 100),
-          name,
-          email: auth.currentUser?.email || '',
-        })
-      });
-      if (!intentRes.ok) throw new Error('Failed to create payment intent');
-      const { clientSecret, id: paymentIntentId } = await intentRes.json();
+      const token = !STRIPE_TEST_MODE && auth.currentUser
+        ? await auth.currentUser.getIdToken(true)
+        : null;
+      if (!STRIPE_TEST_MODE && !token) {
+        throw { code: 'AUTH_REQUIRED', message: 'You must be signed in to complete payment.' };
+      }
+      let clientSecret = null;
+      let paymentIntentId = null;
+      let lastIntentError = null;
+      const payload = {
+        amount: Math.round(localTotal * 100),
+        name,
+        email: auth.currentUser?.email || '',
+      };
+
+      for (const endpoint of PAYMENT_INTENT_ENDPOINTS) {
+        if (!token && endpoint === REMOTE_PAYMENT_INTENT_URL && STRIPE_TEST_MODE) {
+          continue;
+        }
+        try {
+          const intentRes = await fetch(endpoint, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(STRIPE_TEST_MODE ? { 'X-Stripe-Test-Mode': 'true' } : {}),
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            },
+            body: JSON.stringify(payload),
+          });
+
+          if (!intentRes.ok) {
+            const text = await intentRes.text();
+            throw new Error(text || `HTTP ${intentRes.status}`);
+          }
+
+          const json = await intentRes.json();
+          if (json?.error) throw new Error(json.error);
+          clientSecret = json.clientSecret;
+          paymentIntentId = json.id;
+          break;
+        } catch (err) {
+          lastIntentError = err;
+          console.warn('Payment intent request failed for', endpoint, err);
+        }
+      }
+
+      if (!clientSecret || !paymentIntentId) {
+        throw lastIntentError || new Error('Failed to create payment intent');
+      }
 
       // Confirm the payment using Stripe.js
       const result = await stripe.confirmCardPayment(clientSecret, {
@@ -705,11 +807,17 @@ const Checkout = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
+          ...(STRIPE_TEST_MODE ? { 'X-Stripe-Test-Mode': 'true' } : {}),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify(orderPayload)
       });
       if (!orderRes.ok) throw { code: 'ORDER_SUBMIT_FAILED', message: 'Failed to submit order' };
+      // Parse returned order id if present
+      const orderJson = await orderRes.json().catch(() => null);
+      if (orderJson && orderJson.orderId) {
+        setCreatedOrderId(orderJson.orderId);
+      }
       // Fire Google Analytics purchase event
       gtag('event', 'purchase', {
         transaction_id: orderPayload.invoiceNumber,
@@ -722,7 +830,7 @@ const Checkout = () => {
         await removeCheckoutPayload(sid);
       } catch (_) { }
       setShowSuccessOverlay(true);
-      navigate('/');
+      // navigate('/') -- removed to allow overlay usage
     } catch (err) {
       console.error('CHK-004 Error in checkout:', err);
       const code = err.code || 'ORDER_SUBMIT_FAILED';
@@ -875,12 +983,18 @@ const Checkout = () => {
             <Typography variant="h6" sx={{ fontFamily: 'Anek Latin', mb: 1, color: '#5A6872' }}>
               Your payment and order have been successfully processed.
             </Typography>
+            {createdOrderId && (
+              <Typography variant="body1" sx={{ fontFamily: 'Anek Latin', mb: 2, color: '#5A6872' }}>
+                Order #: <strong>{createdOrderId}</strong>
+              </Typography>
+            )}
             <Typography variant="body1" sx={{ fontFamily: 'Anek Latin', mb: 3, color: '#5A6872' }}>
               Thank you for your order. You’ll receive a confirmation email shortly and your invoice will be attached to your account.
             </Typography>
             <Button
               variant="contained"
               color="primary"
+              disabled={!createdOrderId}
               sx={{
                 mb: 1,
                 backgroundColor: '#A7C667',
@@ -890,15 +1004,35 @@ const Checkout = () => {
                 py: 0,
                 fontWeight: '1000',
                 fontFamily: 'Anek Latin',
-                fontSize: '1.4rem',
+                fontSize: '1.2rem',
                 textTransform: 'uppercase',
-                '&:hover': {
-                  backgroundColor: '#A7C667',
-                }
+                '&:hover': { backgroundColor: '#A7C667' }
+              }}
+              onClick={() => {
+                if (createdOrderId) navigate(`/profile/orders/${createdOrderId}`);
+              }}
+            >
+              View Order
+            </Button>
+            <Button
+              variant="outlined"
+              color="primary"
+              sx={{
+                ml: 2,
+                borderColor: '#A7C667',
+                color: '#5A6872',
+                borderRadius: '8px',
+                px: 3,
+                py: 0,
+                fontWeight: '800',
+                fontFamily: 'Anek Latin',
+                fontSize: '1.0rem',
+                textTransform: 'uppercase',
+                '&:hover': { borderColor: '#A7C667' }
               }}
               onClick={() => navigate('/')}
             >
-              Return Home
+              Home
             </Button>
           </Box>
         </Box>
