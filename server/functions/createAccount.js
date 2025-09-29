@@ -67,6 +67,7 @@ exports.createAccount = onRequest(
         firstName,
         lastName,
         phone,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
         discount: 0,
         rate: 0.04,
         role: 3,

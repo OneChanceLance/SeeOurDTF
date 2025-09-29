@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "../firebase";
 import JSZip from "jszip";
@@ -9,6 +9,14 @@ import OrderCard from "../components/Orders/orderCard"; // adjust path as needed
 import OrderDetails from "../components/Orders/orderDetails";
 import "./ordersPanel.scss";
 
+const STATUS_OPTIONS = [
+  { value: "pending", label: "Pending" },
+  { value: "downloaded", label: "Downloaded" },
+  { value: "inprogress", label: "In Progress" },
+  { value: "completed", label: "Completed" },
+  { value: "cancelled", label: "Cancelled" },
+];
+
 function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
   const [orderStatusUpdates, setOrderStatusUpdates] = useState({});
   const [userDetails, setUserDetails] = useState({});
@@ -16,12 +24,167 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
   const [tab, setTab] = useState('All');
   // Search
   const [searchTerm, setSearchTerm] = useState('');
-  const [sortDirection, setSortDirection] = useState("asc");
+  const [searchQualifier, setSearchQualifier] = useState("asc");
   const [searchBy, setSearchBy] = useState(""); // 'name' | 'orderId' | 'imageName' | 'all'
   const [activeOrder, setActiveOrder] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
 
   const [selectedOrders, setSelectedOrders] = useState(new Set());
+  const [tableSort, setTableSort] = useState({ field: 'date', direction: 'desc' });
+  const [statusFilters, setStatusFilters] = useState([]);
+  const [statusMenuOpen, setStatusMenuOpen] = useState(false);
+  const statusMenuRef = useRef(null);
+
+  const normalizeStatus = (value) => {
+    if (!value) return '';
+    return String(value).toLowerCase().replace(/[\s_-]+/g, '');
+  };
+
+  const getCustomerName = (order) => {
+    const user = userDetails[order.customerId];
+    const organization = user?.freshbooksClientId?.organization;
+    const name = organization || `${user?.firstName || ''} ${user?.lastName || ''}`.trim();
+    return name || '';
+  };
+
+  const getCreatedAtMs = (order) => {
+    const value = order?.createdAt;
+    if (!value) return null;
+    if (typeof value?.toDate === 'function') {
+      try {
+        const date = value.toDate();
+        return date instanceof Date && !Number.isNaN(date.getTime()) ? date.getTime() : null;
+      } catch (_) {
+        return null;
+      }
+    }
+    const dateValue = value instanceof Date ? value : new Date(value);
+    return dateValue instanceof Date && !Number.isNaN(dateValue.getTime())
+      ? dateValue.getTime()
+      : null;
+  };
+
+  const getOrderTotalValue = (order) => {
+    const candidates = [
+      order?.totalCents != null ? order.totalCents / 100 : null,
+      order?.amountCents != null ? order.amountCents / 100 : null,
+      order?.grandTotalCents != null ? order.grandTotalCents / 100 : null,
+      order?.total,
+      order?.amount,
+      order?.price,
+      order?.totalPrice,
+      order?.grandTotal,
+    ];
+    for (const candidate of candidates) {
+      const num = Number(candidate);
+      if (Number.isFinite(num)) return num;
+    }
+    const fallback = Number(order?.amountPaid);
+    return Number.isFinite(fallback) ? fallback : 0;
+  };
+
+  const getItemsCount = (order) => {
+    if (Array.isArray(order?.items)) return order.items.length;
+    if (Array.isArray(order?.images)) return order.images.length;
+    if (Array.isArray(order?.pictures)) return order.pictures.length;
+    return 0;
+  };
+
+  const getPaymentState = (order) => {
+    const total = Number(getOrderTotalValue(order));
+    const paid = Number(order?.amountPaid ?? 0);
+    const paymentMethod = String(order?.paymentTerms || order?.paymentType || '')
+      .toLowerCase();
+    const viaStripe = paymentMethod.includes('stripe');
+    const paymentSuccess = viaStripe
+      ? true
+      : total > 0
+        ? paid >= total
+        : Boolean(order?.paidInFull || order?.paymentStatus === 'success');
+    return paymentSuccess ? 'paid' : 'unpaid';
+  };
+
+  const getSortMeta = (order, field) => {
+    switch (field) {
+      case 'order':
+        return { type: 'string', value: order?.id ? String(order.id) : '' };
+      case 'date':
+        return { type: 'number', value: getCreatedAtMs(order) };
+      case 'customer':
+        return { type: 'string', value: getCustomerName(order) };
+      case 'total':
+        return { type: 'number', value: getOrderTotalValue(order) };
+      case 'items':
+        return { type: 'number', value: getItemsCount(order) };
+      case 'fulfillment':
+        return { type: 'string', value: normalizeStatus(order?.status) };
+      case 'payment':
+        return { type: 'string', value: getPaymentState(order) };
+      default:
+        return { type: 'string', value: '' };
+    }
+  };
+
+  const compareOrders = (a, b) => {
+    const { field, direction } = tableSort;
+    const dir = direction === 'asc' ? 1 : -1;
+    const metaA = getSortMeta(a, field);
+    const metaB = getSortMeta(b, field);
+
+    if (metaA.type === 'number' || metaB.type === 'number') {
+      const fallback = dir === 1 ? Number.MAX_SAFE_INTEGER : Number.MIN_SAFE_INTEGER;
+      const numA = Number.isFinite(metaA.value) ? metaA.value : fallback;
+      const numB = Number.isFinite(metaB.value) ? metaB.value : fallback;
+      if (numA === numB) return 0;
+      return numA > numB ? dir : -dir;
+    }
+
+    const fallback = dir === 1 ? '\uffff' : '';
+    const strA = metaA.value ? String(metaA.value).toLowerCase() : fallback;
+    const strB = metaB.value ? String(metaB.value).toLowerCase() : fallback;
+    return strA.localeCompare(strB) * dir;
+  };
+
+  const handleHeaderSort = (field) => {
+    setTableSort((prev) => {
+      if (prev.field === field) {
+        const nextDirection = prev.direction === 'asc' ? 'desc' : 'asc';
+        return { field, direction: nextDirection };
+      }
+      const baseDirection = field === 'date' ? 'desc' : 'asc';
+      return { field, direction: baseDirection };
+    });
+  };
+
+  const renderSortableHeader = (field, label) => {
+    const isActive = tableSort.field === field;
+    const direction = isActive ? tableSort.direction : null;
+    const icon = direction === 'asc' ? '▲' : direction === 'desc' ? '▼' : '↕';
+    const textLabel = typeof label === 'string' ? label : String(label);
+    const ariaLabel = isActive
+      ? `${textLabel} sorted ${direction === 'asc' ? 'ascending' : 'descending'}`
+      : `Sort by ${textLabel}`;
+    return (
+      <button
+        type="button"
+        onClick={() => handleHeaderSort(field)}
+        className={`op-sortable${isActive ? ' is-active' : ''}`}
+        aria-label={ariaLabel}
+      >
+        <span className="op-sortable__label">{label}</span>
+        <span className="op-sortable__icon" aria-hidden="true">{icon}</span>
+      </button>
+    );
+  };
+
+  const toggleStatusOption = (value) => {
+    setStatusFilters((prev) => {
+      if (prev.includes(value)) {
+        return prev.filter((v) => v !== value);
+      }
+      return [...prev, value];
+    });
+  };
 
   // Helper to validate Firestore doc IDs
   const isValidDocId = (id) => typeof id === 'string' && id.trim() !== '' && !id.includes('/');
@@ -38,6 +201,17 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
       setActiveOrder(false);
     }
   }, [resetSelectedOrder]);
+
+  useEffect(() => {
+    if (!statusMenuOpen) return undefined;
+    const handleClickOutside = (event) => {
+      if (!statusMenuRef.current) return;
+      if (statusMenuRef.current.contains(event.target)) return;
+      setStatusMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [statusMenuOpen]);
 
   const handleDownloadAll = async (order) => {
     const zip = new JSZip();
@@ -281,22 +455,42 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
           const str = typeof img === 'string' ? img : (img?.name || img?.url || '');
           return String(str).toLowerCase().includes(search);
         }) : false;
-        const baseMatch = !search ? true : (searchBy === 'name' ? matchesName : searchBy === 'orderId' ? matchesOrderId : (matchesName || matchesOrderId || matchesImageName));
+        const baseMatch = !search
+          ? true
+          : searchBy === 'name'
+            ? matchesName
+            : searchBy === 'orderId'
+              ? matchesOrderId
+              : matchesName || matchesOrderId || matchesImageName;
 
-        const status = String(order.status || '').toLowerCase();
-        const tabMatch = tab === 'Unfulfilled' ? status !== 'completed' : true;
+        const statusNormalized = normalizeStatus(order.status);
+        const paymentState = getPaymentState(order);
+        const tabMatch = (() => {
+          switch (tab) {
+            case 'Unfulfilled':
+              return !['completed', 'cancelled'].includes(statusNormalized);
+            case 'Unpaid':
+              return paymentState === 'unpaid';
+            case 'Open':
+              return ['pending', 'downloaded', 'inprogress'].includes(statusNormalized);
+            case 'Closed':
+              return ['completed', 'cancelled'].includes(statusNormalized);
+            default:
+              return true;
+          }
+        })();
 
-        const statusValues = ['pending', 'downloaded', 'inprogress', 'completed', 'cancelled'];
-        const statusFilterActive = searchBy === 'status' && statusValues.includes(String(sortDirection).toLowerCase());
-        const matchesStatus = statusFilterActive ? status === String(sortDirection).toLowerCase() : true;
+        const statusValues = STATUS_OPTIONS.map((option) => option.value);
+        const qualifierNormalized = normalizeStatus(searchQualifier);
+        const statusFilterActive = searchBy === 'status' && statusValues.includes(qualifierNormalized);
+        const matchesStatus = statusFilterActive ? statusNormalized === qualifierNormalized : true;
+        const matchesSelectedStatuses = statusFilters.length
+          ? statusFilters.includes(statusNormalized)
+          : true;
 
-        return baseMatch && tabMatch && matchesStatus;
+        return baseMatch && tabMatch && matchesStatus && matchesSelectedStatuses;
       })
-      .sort((a, b) => {
-        const aDate = a.createdAt?.toDate?.() ?? new Date(a.createdAt);
-        const bDate = b.createdAt?.toDate?.() ?? new Date(b.createdAt);
-        return bDate - aDate;
-      });
+      .sort(compareOrders);
     return filteredOrders;
   };
 
@@ -355,6 +549,61 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
           {['All', 'Unfulfilled', 'Unpaid', 'Open', 'Closed'].map((t) => (
             <button key={t} className={`op-tab ${tab === t ? 'is-active' : ''}`} onClick={() => setTab(t)}>{t}</button>
           ))}
+          <div className={`op-filterPicker${statusFilters.length ? ' has-selection' : ''}`} ref={statusMenuRef}>
+            <button
+              type="button"
+              className={`op-tab op-tab--add ${statusMenuOpen ? 'is-active' : ''}`}
+              onClick={() => setStatusMenuOpen((prev) => !prev)}
+            >
+              + Status{statusFilters.length ? ` (${statusFilters.length})` : ''}
+            </button>
+            {statusFilters.length > 0 && (
+              <div className="op-filterPicker__chips">
+                {statusFilters.map((value) => {
+                  const match = STATUS_OPTIONS.find((option) => option.value === value);
+                  const label = match?.label || value;
+                  return (
+                    <span key={value} className="op-chip">
+                      {label}
+                      <button
+                        type="button"
+                        className="op-chip__close"
+                        aria-label={`Remove ${label} filter`}
+                        onClick={() => toggleStatusOption(value)}
+                      >
+                        x
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+            {statusMenuOpen && (
+              <div className="op-filterPicker__menu">
+                {STATUS_OPTIONS.map((option) => {
+                  const checked = statusFilters.includes(option.value);
+                  return (
+                    <label key={option.value} className="op-filterPicker__option">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleStatusOption(option.value)}
+                      />
+                      <span>{option.label}</span>
+                    </label>
+                  );
+                })}
+                <button
+                  type="button"
+                  className="op-filterPicker__clear"
+                  onClick={() => setStatusFilters([])}
+                  disabled={statusFilters.length === 0}
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="op-toolbar">
@@ -372,7 +621,7 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
           <div className="op-toolbar__right">
             <select
               value={searchBy}
-              onChange={(e) => { const val = e.target.value; setSearchBy(val); setSortDirection(val === 'status' ? 'pending' : 'asc'); }}
+              onChange={(e) => { const val = e.target.value; setSearchBy(val); setSearchQualifier(val === 'status' ? 'pending' : 'asc'); }}
             >
               <option value="">Filter by...</option>
               <option value="orderId">Order ID</option>
@@ -380,12 +629,12 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
               <option value="status">Status</option>
             </select>
             {searchBy && searchBy !== 'name' && (
-              <select className="second-filter" value={sortDirection} onChange={(e) => setSortDirection(e.target.value)}>
+              <select className="second-filter" value={searchQualifier} onChange={(e) => setSearchQualifier(e.target.value)}>
                 {searchBy === 'status' ? (
                   <>
                     <option value="pending">Pending</option>
                     <option value="downloaded">Downloaded</option>
-                    <option value="inProgress">In Progress</option>
+                    <option value="inprogress">In Progress</option>
                     <option value="completed">Completed</option>
                     <option value="cancelled">Cancelled</option>
                   </>
@@ -422,13 +671,13 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
                       onChange={(e) => selectAllFiltered(e.target.checked)}
                     />
                   </div>
-                  <div className="op-cell op-cell--order">Order</div>
-                  <div className="op-cell op-cell--date">Date</div>
-                  <div className="op-cell op-cell--customer">Customer</div>
-                  <div className="op-cell op-cell--total">Total</div>
-                  <div className="op-cell op-cell--items">Items</div>
-                  <div className="op-cell op-cell--fulfillment">Fulfilment</div>
-                  <div className="op-cell op-cell--payment">Payment</div>
+                  <div className="op-cell op-cell--order">{renderSortableHeader('order', 'Order')}</div>
+                  <div className="op-cell op-cell--date">{renderSortableHeader('date', 'Date')}</div>
+                  <div className="op-cell op-cell--customer">{renderSortableHeader('customer', 'Customer')}</div>
+                  <div className="op-cell op-cell--total">{renderSortableHeader('total', 'Total')}</div>
+                  <div className="op-cell op-cell--items">{renderSortableHeader('items', 'Items')}</div>
+                  <div className="op-cell op-cell--fulfillment">{renderSortableHeader('fulfillment', 'Fulfilment')}</div>
+                  <div className="op-cell op-cell--payment">{renderSortableHeader('payment', 'Payment')}</div>
                   <div className="op-cell op-cell--action">Action</div>
                 </div>
 

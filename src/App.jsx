@@ -41,10 +41,12 @@ function App() {
           />
           <Route path="/completed/:orderid" element={<OrderSuccess />} />
           <Route path="/contact" element={<ContactPage />} />
-          <Route path="/art-services" element={<ArtServicesTemp />} />
-          <Route path="/art" element={<ArtServices />} />
+          <Route path="/art-services" element={<ArtServices />} />
           <Route path="/design-studio" element={<DesignStudioPage />} />
-          <Route path="/orders" element={<Navigate to="/profile/orders" replace />} />
+          <Route
+            path="/orders"
+            element={<Navigate to="/profile/orders" replace />}
+          />
         </Routes>
       </main>
       <Footer class="footer" />

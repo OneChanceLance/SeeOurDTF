@@ -802,13 +802,44 @@ export default function UsersPanel() {
     (page - 1) * ITEMS_PER_PAGE,
     page * ITEMS_PER_PAGE
   );
-  const fmtDate = (ms) => {
-    if (!ms) return "—";
-    try {
-      return new Date(ms).toLocaleDateString();
-    } catch {
-      return "—";
+  const toDateSafe = (ts) => {
+    if (!ts) return null;
+    // Native Date instance
+    if (ts instanceof Date) return ts;
+    // Firestore Timestamp
+    if (typeof ts?.toDate === "function") {
+      try {
+        return ts.toDate();
+      } catch (_) {
+        /* ignore */
+      }
     }
+    // Firestore-like object {seconds, nanoseconds}
+    if (
+      typeof ts === "object" &&
+      ts !== null &&
+      typeof ts.seconds === "number"
+    ) {
+      return new Date(ts.seconds * 1000);
+    }
+    // Numeric epoch (allow seconds or ms)
+    if (typeof ts === "number") {
+      const ms = ts < 1e12 ? ts * 1000 : ts; // treat small numbers as seconds
+      return new Date(ms);
+    }
+    // ISO string or other date-compatible string
+    if (typeof ts === "string") return new Date(ts);
+    return null;
+  };
+  const fmtDateDMY = (ts) => {
+    const d = toDateSafe(ts);
+    if (!(d instanceof Date)) return "—";
+    const time = d.getTime();
+    if (Number.isNaN(time)) return "—";
+    const day = String(d.getDate()).padStart(2, "0");
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const year = d.getFullYear();
+    return `${month}/${day}/${year}`;
   };
   const fmtMoney = (v) => {
     const n = Number(v);
@@ -891,17 +922,17 @@ export default function UsersPanel() {
         </div>
 
         {/* Table */}
-        <div className="cu-table">
+        <div className="op-table">
           <div className="cu-head">
             <div className="cu-cell cu-cell--check">
               <input type="checkbox" aria-label="select all" />
             </div>
-            <div className="cu-cell cu-cell--customer">Customers</div>
-            <div className="cu-cell cu-cell--orders">Orders</div>
-            <div className="cu-cell cu-cell--last">Last Order</div>
-            <div className="cu-cell cu-cell--type">Account Type</div>
-            <div className="cu-cell cu-cell--spent">Amount Spent</div>
-            <div className="cu-cell cu-cell--since">Customer Since</div>
+            <div className="op-cell cu-cell--customer">Customer</div>
+            <div className="op-cell cu-cell--orders">Orders</div>
+            <div className="op-cell cu-cell--last">Last Order</div>
+            <div className="op-cell cu-cell--type">Account Type</div>
+            <div className="op-cell cu-cell--spent">Spent</div>
+            <div className="op-cell cu-cell--since">Created</div>
           </div>
 
           {loading ? (
@@ -922,8 +953,8 @@ export default function UsersPanel() {
                   u.photoURL ||
                   u.avatarUrl ||
                   null;
-                const lastOrder = fmtDate(lastOrders[u.id]);
-                const since = fmtDate(u.createdAt);
+                const lastOrder = fmtDateDMY(u.lastOrderAt);
+                const since = fmtDateDMY(u.createdAt);
                 return (
                   <div
                     key={u.id}

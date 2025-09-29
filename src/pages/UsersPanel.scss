@@ -152,7 +152,7 @@
   grid-template-columns: 36px 200px 75px 100px 180px 140px 100px;
   gap: 10px;
   align-items: center;
-  padding: 14px 16px;
+  padding: 11px 16px;
 }
 .cu-head {
   background: #f3f4f6;
@@ -164,6 +164,7 @@
   border-top: 1px solid var(--cu-border);
   background: var(--cu-panel);
   transition: background 0.15s ease;
+  cursor: pointer;
 }
 .cu-row:hover {
   background: #fcfcfd;
@@ -186,6 +187,7 @@
 .cu-cell--check input {
   width: 16px;
   height: 16px;
+  cursor: pointer;
 }
 
 /* customer cell */
@@ -207,7 +209,7 @@
   color: #334155;
 }
 .cu-avatar img {
-  width: 100%;
+  min-width: 100%;
   height: 100%;
   border-radius: inherit;
   object-fit: cover;
