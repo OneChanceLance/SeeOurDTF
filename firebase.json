@@ -1,7 +1,9 @@
 {
   "functions": {
     "source": "server/functions",
-    "runtime": "nodejs22"
+    "runtime": "nodejs22",
+    "memory": "2GB",
+    "timeoutSeconds": 300
   },
   "storage": {
     "rules": "storage.rules"

@@ -14,7 +14,7 @@ export default function HomePage() {
   const [showWhatsNew, setShowWhatsNew] = useState(false);
 
   useEffect(() => {
-    const hasSeen = localStorage.getItem("sodtf-whats-new-v3");
+    const hasSeen = localStorage.getItem("sodtf-whats-new-v5");
     if (!hasSeen) setShowWhatsNew(true);
   }, []);
 
@@ -81,28 +81,16 @@ export default function HomePage() {
               >
                 <StarRounded style={{ marginRight: "0.5rem" }} />
                 <span>
-                  <b>Checkout is instant now.</b> We removed the long wait so
-                  orders jump straight to confirmation once payment clears.
-                </span>
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  marginBottom: "0.5rem",
-                }}
-              >
-                <StarRounded style={{ marginRight: "0.5rem" }} />
-                <span>
-                  <b>Mobile ordering is back on track.</b> Uploads, previews,
-                  and checkout all play nicely on phones and tablets again.
+                  <b>Introducing Art Services.</b> Request edits, color tweaks,
+                  font swaps, and version updates straight from the site!
                 </span>
               </div>
               <div style={{ display: "flex", alignItems: "center" }}>
                 <StarRounded style={{ marginRight: "0.5rem" }} />
                 <span>
-                  Plus: order picture previews display pricing breakdowns and
-                  dozens of stability fixes are in.
+                  <b>Design Studio is live.</b> Create artwork from scratch,
+                  upload brand assets, and generate print-ready files you can
+                  order instantly.
                 </span>
               </div>
             </div>
@@ -118,7 +106,7 @@ export default function HomePage() {
             >
               <button
                 onClick={() => {
-                  localStorage.setItem("sodtf-whats-new-v3", "true");
+                  localStorage.setItem("sodtf-whats-new-v5", "true");
                   setShowWhatsNew(false);
                 }}
                 style={{

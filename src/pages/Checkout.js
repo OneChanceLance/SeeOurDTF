@@ -11,7 +11,6 @@ import { stripePromise } from '../stripe';
 import { changeDpiDataUrl } from 'changedpi';
 import { getStorage, ref, uploadString, getDownloadURL } from 'firebase/storage';
 import { roundMoney, roundSize } from '../utils/money';
-import { USE_SERVER_SHEETS } from '../config/featureFlags';
 
 const envFlag = (value) => String(value || '').toLowerCase() === 'true';
 
@@ -499,7 +498,7 @@ const Checkout = () => {
     if (allCanvasAlreadyUploaded) {
       console.log('🧵 Skipping canvas/picture uploads entirely; will submit existing Firebase URLs with order.');
     }
-    if (!allCanvasAlreadyUploaded && !USE_SERVER_SHEETS) {
+    if (!allCanvasAlreadyUploaded) {
       // --- Client upload path (only when explicitly enabled) ---
       // Canvas images: change DPI client-side and upload
       for (let i = 0; i < effectiveCanvasImages.length; i++) {
@@ -538,36 +537,31 @@ const Checkout = () => {
     // Pictures: upload as-is (even if canvases are already uploaded)
     // - Always upload on mobile to ensure server can access picture URLs
     // - Or upload when client pipeline is enabled
-    if (isMobile || !USE_SERVER_SHEETS) {
-      const storage = getStorage();
-      for (let i = 0; i < effectivePictures.length; i++) {
-        const picture = effectivePictures[i];
-        const imageData = picture?.file;
-        if (!imageData) continue;
-        if (isFirebaseStorageUrl(imageData)) continue;
+    for (let i = 0; i < effectivePictures.length; i++) {
+      const picture = effectivePictures[i];
+      const imageData = picture?.file;
+      if (!imageData) continue;
+      if (isFirebaseStorageUrl(imageData)) continue;
 
-        const pictureName = picture.name || `${Date.now()}_${i}.png`;
-        const filePath = `pictures/${userId}/${pictureName}`;
-        const storageRef = ref(storage, filePath);
+      const pictureName = picture.name || `${Date.now()}_${i}.png`;
+      const filePath = `pictures/${userId}/${pictureName}`;
+      const storageRef = ref(storage, filePath);
 
-        let dataUrl = picture.file;
-        if (!String(dataUrl).startsWith('data:')) {
-          const resp = await fetch(dataUrl);
-          const blob = await resp.blob();
-          dataUrl = await new Promise(res => {
-            const reader = new FileReader();
-            reader.onload = () => res(reader.result);
-            reader.readAsDataURL(blob);
-          });
-        }
-
-        await uploadString(storageRef, dataUrl, 'data_url');
-        const downloadURL = await getDownloadURL(storageRef);
-        picture.file = downloadURL;
-        setUploadedCount((prev) => prev + 1);
+      let dataUrl = picture.file;
+      if (!String(dataUrl).startsWith('data:')) {
+        const resp = await fetch(dataUrl);
+        const blob = await resp.blob();
+        dataUrl = await new Promise(res => {
+          const reader = new FileReader();
+          reader.onload = () => res(reader.result);
+          reader.readAsDataURL(blob);
+        });
       }
-    } else {
-      console.log('Skipping client picture uploads: USE_SERVER_SHEETS enabled and not mobile. Server will generate and upload from provided URLs.');
+
+      await uploadString(storageRef, dataUrl, 'data_url');
+      const downloadURL = await getDownloadURL(storageRef);
+      picture.file = downloadURL;
+      setUploadedCount((prev) => prev + 1);
     }
 
     console.log("✅ net30Approved:", net30Approved);
@@ -618,8 +612,6 @@ const Checkout = () => {
         invoiceNumber: Date.now().toString(),
         paymentTerms: 'Net 30',
         pictures: effectivePictures,
-        // Route sheet generation per feature flag
-        generateSheetsOnServer: USE_SERVER_SHEETS,
         ...(token ? { idToken: token } : {}),
       };
       console.log('Pictures array being sent to SubmitOrder:', effectivePictures);
@@ -799,8 +791,6 @@ const Checkout = () => {
         invoiceNumber: Date.now().toString(),
         paymentIntentId,
         createdAt: new Date().toISOString(),
-        // Route sheet generation per feature flag
-        generateSheetsOnServer: USE_SERVER_SHEETS,
         idToken: token,
       };
       const orderRes = await fetch(process.env.REACT_APP_SUBMIT_ORDER_URL, {

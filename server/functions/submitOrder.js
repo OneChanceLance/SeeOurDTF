@@ -1,8 +1,6 @@
 // functions/index.js
 const { onRequest } = require("firebase-functions/v2/https");
 const { admin, db, FieldValue } = require("./firebaseAdmin");
-const { USE_SERVER_SHEETS_DEFAULT } = require('./serverConfig');
-const { generateSheetsServerSide } = require('./utils/sheetGeneration');
 const { defineSecret } = require("firebase-functions/params");
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
 
@@ -14,7 +12,7 @@ const envBool = (value, fallback = false) => {
   return fallback;
 };
 
-const STRIPE_TEST_SECRET = process.env.STRIPE_TEST_SECRET || "sk_test_21SkYlIyCI29Zyos0d5rykuz";
+const STRIPE_TEST_SECRET = process.env.STRIPE_TEST_SECRET;
 const allowTestModeWithoutAuth = envBool(
   process.env.ALLOW_STRIPE_TEST_MODE,
   !!(process.env.FUNCTIONS_EMULATOR || process.env.NODE_ENV !== 'production')
@@ -46,7 +44,6 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const fetch = require("node-fetch");
 const { execSync } = require("child_process");
 const { type } = require("os");
-const { processImages } = require("./utils/imageHelper");
 const { createAndSendInvoice, createTemporaryInvoice, getFreshBooksInvoicePdfUrl, deleteFreshBooksInvoice } = require("./utils/invoiceCreation");
 const { sendOrderConfirmationEmail } = require('./sendEmail');
 const { findFreshbooksClientIdForUser } = require("./utils/clientSearch");
@@ -329,7 +326,6 @@ exports.submitOrder = onRequest(
 
       paymentTerms,
       pictures = [],
-      generateSheetsOnServer = undefined,
     } = req.body;
     const {
       subtotal,
@@ -428,81 +424,59 @@ exports.submitOrder = onRequest(
           console.warn('⚠️ Failed to update user.lastOrderAt (non-blocking):', e?.message || e);
         }
 
-        // Determine server-side pipeline usage
-        const useServerSheets = (typeof generateSheetsOnServer === 'boolean') ? generateSheetsOnServer : USE_SERVER_SHEETS_DEFAULT;
-
         let finalSheetUrls = [];
         let picturesForOrder = [];
-        let serverSheetGroups = [];
         try {
-          if (useServerSheets) {
-            console.log('🧰 Running server-side sheet generation for order', orderId, 'pictures:', (pictures || []).length);
-            const { sheets, sheetGroups: generatedGroups = [], picturesMeta } = await generateSheetsServerSide({ uid: userId, orderId, pictures });
-            serverSheetGroups = Array.isArray(generatedGroups) ? generatedGroups : [];
-            finalSheetUrls = sheets.map(s => s.url);
-            console.log('📄 Server-side sheets generated:', finalSheetUrls.length);
-
-            // Build signed URLs for original pictures and attach to order
-            try {
-              const bucket = admin.storage().bucket();
-              picturesForOrder = await Promise.all((picturesMeta || []).map(async (m) => {
-                const [url] = await bucket.file(m.path).getSignedUrl({ action: 'read', expires: '03-01-2035' });
-                return {
-                  file: url,
-                  name: m.name,
-                  widthIn: m.widthIn,
-                  heightIn: m.heightIn,
-                  quantity: m.quantity,
-                };
-              }));
-            } catch (picUrlErr) {
-              console.warn('⚠️ Failed to create signed URLs for pictures (non-blocking):', picUrlErr?.message || picUrlErr);
-              picturesForOrder = [];
-            }
+          if (Array.isArray(sheetGroups) && sheetGroups.length) {
+            finalSheetUrls = sheetGroups.map(g => g.url).filter(Boolean);
+          } else if (Array.isArray(images)) {
+            finalSheetUrls = images.map(u => (typeof u === 'string' ? u : (u && u.url))).filter(Boolean);
           } else {
-            // Client provided images; accept either grouped form or flat URLs
-            if (Array.isArray(sheetGroups) && sheetGroups.length) {
-              finalSheetUrls = sheetGroups.map(g => g.url).filter(Boolean);
-            } else if (Array.isArray(images)) {
-              finalSheetUrls = images.map(u => (typeof u === 'string' ? u : (u && u.url))).filter(Boolean);
-            } else {
-              finalSheetUrls = [];
-            }
+            finalSheetUrls = [];
+          }
 
-            // If client already uploaded pictures to Firebase, persist them on the order
-            try {
-              const safePics = Array.isArray(pictures) ? pictures : [];
-              picturesForOrder = safePics
-                .map(p => ({
-                  file: p?.file,
-                  name: p?.name,
-                  widthIn: Number(p?.widthIn) || 0,
-                  heightIn: Number(p?.heightIn) || 0,
-                  quantity: Math.max(1, Number(p?.quantity) || 1),
-                }))
-                .filter(p => typeof p.file === 'string' && (p.file.startsWith('gs://') || p.file.includes('firebasestorage.googleapis.com') || p.file.includes('storage.googleapis.com')));
-            } catch (_) { picturesForOrder = []; }
+          // Persist client-uploaded pictures directly on the order when they already live in storage
+          const safePics = Array.isArray(pictures) ? pictures : [];
+          picturesForOrder = safePics
+            .map((p) => {
+              const rawFile =
+                (typeof p?.file === 'string' && p.file) ? p.file :
+                  (typeof p?.url === 'string' && p.url) ? p.url :
+                    (typeof p?.src === 'string' && p.src) ? p.src : '';
+              const file = rawFile ? String(rawFile).trim() : '';
+              const widthIn = Number(p?.widthIn ?? p?.width) || 0;
+              const heightIn = Number(p?.heightIn ?? p?.height) || 0;
+              const quantity = Math.max(1, Number(p?.quantity ?? p?.count) || 1);
+              let name = p?.name || p?.fileName || p?.filename || null;
+              if (!name && file) {
+                try {
+                  const url = new URL(file);
+                  name = url.pathname.split('/').pop() || null;
+                } catch (_) {
+                  name = null;
+                }
+              }
+              return {
+                file,
+                url: file,
+                name,
+                widthIn,
+                heightIn,
+                quantity,
+              };
+            })
+            .filter(p => typeof p.file === 'string' && p.file && (p.file.startsWith('gs://') || /^https?:\/\//i.test(p.file)));
+          if (!picturesForOrder.length && Array.isArray(pictures) && pictures.length) {
+            console.warn('⚠️ No persisted picture URLs after filtering; ensure client uploads to storage before submitting order.', { count: pictures.length });
           }
         } catch (genErr) {
-          console.error('❌ Server sheet generation failed; leaving images as provided:', genErr.stack || genErr);
+          console.error('❌ Failed to prepare provided sheets/pictures:', genErr.stack || genErr);
           finalSheetUrls = Array.isArray(images) ? images : [];
         }
 
         // Build images with quantity objects
         let imagesWithQuantity;
-        if (useServerSheets) {
-          if (Array.isArray(serverSheetGroups) && serverSheetGroups.length) {
-            imagesWithQuantity = serverSheetGroups
-              .map(g => ({
-                url: g?.url,
-                quantity: Math.max(1, Number((g && (g.quantity ?? g.count)) || 1)),
-              }))
-              .filter(it => typeof it.url === 'string' && it.url);
-          }
-          if (!Array.isArray(imagesWithQuantity) || !imagesWithQuantity.length) {
-            imagesWithQuantity = finalSheetUrls.map(url => ({ url, quantity: 1 }));
-          }
-        } else if (Array.isArray(sheetGroups) && sheetGroups.length) {
+        if (Array.isArray(sheetGroups) && sheetGroups.length) {
           imagesWithQuantity = sheetGroups
             .filter(g => g && g.url)
             .map(g => ({ url: g.url, quantity: Math.max(1, Number(g.count || g.quantity) || 1) }));
@@ -530,15 +504,7 @@ exports.submitOrder = onRequest(
         if (Array.isArray(picturesForOrder) && picturesForOrder.length) {
           updatePayload.pictures = picturesForOrder;
         }
-        if (Array.isArray(serverSheetGroups) && serverSheetGroups.length) {
-          const grouped = serverSheetGroups
-            .map(g => ({
-              url: g?.url,
-              quantity: Math.max(1, Number((g && (g.quantity ?? g.count)) || 1)),
-            }))
-            .filter(it => typeof it.url === 'string' && it.url);
-          if (grouped.length) updatePayload.sheetGroups = grouped;
-        } else if (!useServerSheets && Array.isArray(imagesWithQuantity) && imagesWithQuantity.length) {
+        if (Array.isArray(imagesWithQuantity) && imagesWithQuantity.length) {
           const grouped = imagesWithQuantity
             .map(g => ({ url: g?.url || g?.path || g, quantity: Math.max(1, Number(g?.quantity || g?.count || 1)) }))
             .filter(it => typeof it.url === 'string' && it.url);

@@ -13,7 +13,6 @@ import { db } from "../../firebase"; // adjust path if needed
 import ImageControlPanel from "./ImageControlPanel";
 import "./ImageArranger.css";
 import { Box, Button, Typography } from "@mui/material";
-import { USE_SERVER_SHEETS } from '../../config/featureFlags';
 import { CircularProgress } from "@mui/material";
 import { roundMoney, roundSize } from '../../utils/money';
 
@@ -154,7 +153,6 @@ function makeSummaryPreview(pageNum, totalPages, count) {
   return c.toDataURL('image/png');
 }
 
-console.log('[ImageArranger] Module loaded. USE_SERVER_SHEETS =', USE_SERVER_SHEETS);
 
 const ImageArranger = forwardRef(function ImageArranger({ onPreviewGenerated, images, setImages, onProceed }, ref) {
   console.log('[ImageArranger] Component mounted');

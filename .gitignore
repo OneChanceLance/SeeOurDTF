@@ -28,3 +28,4 @@ server/functions/serviceAccountKey.json
 server/firebaseAdmin.js
 .firebase
 .cache
+.env
