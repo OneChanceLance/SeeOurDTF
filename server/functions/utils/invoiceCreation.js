@@ -364,6 +364,37 @@ async function createAndSendInvoice({
   return { invoiceId, pdfUrl };
 }
 
+async function getFreshBooksInvoiceDetails(invoiceId, freshbooksToken, freshbooksAccountId) {
+  if (!invoiceId) {
+    throw new Error("invoiceId is required to fetch invoice details.");
+  }
+
+  const invoiceUrl = `https://api.freshbooks.com/accounting/account/${freshbooksAccountId}/invoices/invoices/${invoiceId}`;
+  const res = await fetch(invoiceUrl, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${freshbooksToken}`,
+      "Content-Type": "application/json",
+      "Api-Version": "alpha",
+    },
+  });
+
+  const data = await res.json().catch(() => ({}));
+
+  if (!res.ok) {
+    const msg = data?.response?.errors || data;
+    throw new Error(`Failed to fetch FreshBooks invoice ${invoiceId}: ${JSON.stringify(msg)}`);
+  }
+
+  if (data.response?.errors) {
+    throw new Error(
+      `FreshBooks invoice fetch errors: ${JSON.stringify(data.response.errors)}`
+    );
+  }
+
+  return data.response?.result?.invoice || null;
+}
+
 // server/functions/index.js
 
 
@@ -374,5 +405,6 @@ module.exports = {
   createTemporaryInvoice,
   getFreshBooksInvoicePdfUrl,
   deleteFreshBooksInvoice,
-  getConsolidatedInvoicePdfUrl
+  getConsolidatedInvoicePdfUrl,
+  getFreshBooksInvoiceDetails,
 };

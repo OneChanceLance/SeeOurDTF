@@ -38,7 +38,7 @@ const resolveStripeSecret = (testMode = false) => {
 };
 
 const TestMode = false; // Set this to true to disable invoice creation
-const IN_EMULATOR = !!(process.env.FUNCTIONS_EMULATOR || process.env.FIREBASE_AUTH_EMULATOR_HOST);
+const IN_EMULATOR = false;
 
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const fetch = require("node-fetch");
@@ -377,6 +377,8 @@ exports.submitOrder = onRequest(
     };
 
     // Build and write pre-order, then respond immediately
+    const initialPaymentStatus = isNet30 ? 'unsent' : 'paid';
+
     const preOrder = {
       customerId,
       images: [],
@@ -389,6 +391,7 @@ exports.submitOrder = onRequest(
       paymentTerms,
       status: "Pending",
       createdAt: FieldValue.serverTimestamp(),
+      paymentStatus: initialPaymentStatus,
     };
 
     console.log("📝 Creating Firestore pre-order:", {
@@ -661,7 +664,7 @@ exports.submitOrder = onRequest(
               FRESHBOOKS_ACCOUNT_ID.value()
             );
             console.log("📦 Creating FreshBooks invoice for client:", fbClientId, clientEmail);
-            const invoiceUrl = await createAndSendInvoice({
+            const invoiceResult = await createAndSendInvoice({
               pictures,
               invoiceNumber,
               paymentType: paymentTerms,
@@ -677,7 +680,12 @@ exports.submitOrder = onRequest(
             await db
               .collection("orders")
               .doc(orderId)
-              .update({ invoice: invoiceUrl });
+              .update({
+                invoice: invoiceResult,
+                paymentStatus: 'paid',
+                invoiceStatusRaw: 'paid',
+                invoiceLastSyncedAt: FieldValue.serverTimestamp(),
+              });
             console.log("📎 Invoice URL attached to Firestore order");
             try {
               const itemsForEmail = (Array.isArray(picturesForOrder) && picturesForOrder.length ? picturesForOrder : Array.isArray(pictures) ? pictures : [])
@@ -732,7 +740,7 @@ exports.submitOrder = onRequest(
                 if (refreshedDoc.exists && refreshedData?.access_token) {
                   freshbooksToken = refreshedData.access_token;
                   console.log("✅ Token refreshed, retrying invoice creation...");
-                  const invoiceUrl = await createAndSendInvoice({
+                  const invoiceResult = await createAndSendInvoice({
                     pictures,
                     invoiceNumber,
                     paymentType: paymentTerms,
@@ -744,7 +752,12 @@ exports.submitOrder = onRequest(
                     rate,
                     returnPdfUrl: true
                   });
-                  await db.collection("orders").doc(orderId).update({ invoice: invoiceUrl });
+                  await db.collection("orders").doc(orderId).update({
+                    invoice: invoiceResult,
+                    paymentStatus: 'paid',
+                    invoiceStatusRaw: 'paid',
+                    invoiceLastSyncedAt: FieldValue.serverTimestamp(),
+                  });
                   console.log("📎 Invoice URL attached after retry");
                   // Send confirmation email to client
 

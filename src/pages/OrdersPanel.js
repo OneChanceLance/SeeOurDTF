@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "../firebase";
 import JSZip from "jszip";
@@ -17,7 +17,7 @@ const STATUS_OPTIONS = [
   { value: "cancelled", label: "Cancelled" },
 ];
 
-function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
+function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder, onVisibleOrdersChange }) {
   const [orderStatusUpdates, setOrderStatusUpdates] = useState({});
   const [userDetails, setUserDetails] = useState({});
   const [previewToggles, setPreviewToggles] = useState({});
@@ -91,16 +91,24 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
   };
 
   const getPaymentState = (order) => {
+    const direct = normalizeStatus(order?.paymentStatus);
+    if (['paid', 'sent', 'unsent', 'unpaid'].includes(direct)) {
+      return direct;
+    }
+
+    const paymentKey = normalizeStatus(order?.paymentTerms || order?.paymentType);
+    if (paymentKey === 'stripe') {
+      return 'paid';
+    }
+    if (paymentKey === 'net30') {
+      return 'unsent';
+    }
+
     const total = Number(getOrderTotalValue(order));
     const paid = Number(order?.amountPaid ?? 0);
-    const paymentMethod = String(order?.paymentTerms || order?.paymentType || '')
-      .toLowerCase();
-    const viaStripe = paymentMethod.includes('stripe');
-    const paymentSuccess = viaStripe
-      ? true
-      : total > 0
-        ? paid >= total
-        : Boolean(order?.paidInFull || order?.paymentStatus === 'success');
+    const paymentSuccess = total > 0
+      ? paid >= total
+      : Boolean(order?.paidInFull || normalizeStatus(order?.paymentStatus) === 'success');
     return paymentSuccess ? 'paid' : 'unpaid';
   };
 
@@ -441,7 +449,7 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
     return labels;
   };
 
-  const getFilteredOrders = () => {
+  const getFilteredOrders = useCallback(() => {
     const filteredOrders = orders
       .filter((order) => {
         const search = searchTerm.toLowerCase().trim();
@@ -470,7 +478,7 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
             case 'Unfulfilled':
               return !['completed', 'cancelled'].includes(statusNormalized);
             case 'Unpaid':
-              return paymentState === 'unpaid';
+              return paymentState !== 'paid';
             case 'Open':
               return ['pending', 'downloaded', 'inprogress'].includes(statusNormalized);
             case 'Closed':
@@ -492,7 +500,16 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
       })
       .sort(compareOrders);
     return filteredOrders;
-  };
+  }, [
+    orders,
+    userDetails,
+    searchTerm,
+    searchBy,
+    searchQualifier,
+    statusFilters,
+    tab,
+    tableSort,
+  ]);
 
   const toggleSelectOrder = (orderId, checked) => {
     setSelectedOrders(prev => {
@@ -511,6 +528,17 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder }) {
       return next;
     });
   };
+
+  useEffect(() => {
+    if (typeof onVisibleOrdersChange !== 'function') return;
+    const filtered = getFilteredOrders();
+    const itemsPerPage = 20;
+    const totalPages = Math.ceil(filtered.length / itemsPerPage) || 1;
+    const page = Math.min(currentPage, totalPages);
+    const paginated = filtered.slice((page - 1) * itemsPerPage, page * itemsPerPage);
+    const ids = paginated.map((order) => order.id);
+    onVisibleOrdersChange(ids);
+  }, [getFilteredOrders, currentPage, onVisibleOrdersChange]);
 
   const handleDeleteSelected = async () => {
     const ids = Array.from(selectedOrders);

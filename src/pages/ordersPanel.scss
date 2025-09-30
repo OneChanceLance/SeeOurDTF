@@ -402,6 +402,16 @@
   color: #2dc20c;
   border-color: #aefeaa;
 }
+.op-pill--pay-sent {
+  background: #e0f2fe;
+  color: #0369a1;
+  border-color: #bae6fd;
+}
+.op-pill--pay-unsent {
+  background: #f8fafc;
+  color: #475569;
+  border-color: #cbd5f5;
+}
 
 /* icons */
 .op-icon {
@@ -556,6 +566,16 @@
   background: #fff7ed;
   color: #c2410c;
   border-color: #fed7aa;
+}
+.od-tag--pay-sent {
+  background: #e0f2fe;
+  color: #0369a1;
+  border-color: #bae6fd;
+}
+.od-tag--pay-unsent {
+  background: #f8fafc;
+  color: #475569;
+  border-color: #cbd5f5;
 }
 .od-tag--pending {
   background: #fff7ed;

@@ -69,16 +69,35 @@ export default function OrderCard({
   const customerName = order?.customerName || "Customer";
   const total = order?.total ?? order?.amount ?? order?.price ?? 0;
   const paid = order?.amountPaid ?? 0;
-  const isStripePaid = String(order?.paymentTerms || order?.paymentType || "")
-    .toLowerCase()
-    .includes("stripe");
-  const paymentSuccess = isStripePaid
-    ? true
-    : Number(total) > 0
-      ? Number(paid) >= Number(total)
-      : !!order?.paidInFull || order?.paymentStatus === "success";
-  const paymentLabel = paymentSuccess ? "Paid" : "Unpaid";
-  const paymentKey = paymentSuccess ? "paid" : "unpaid";
+  const normalize = (value) =>
+    typeof value === "string" ? value.toLowerCase().replace(/[\s_-]+/g, "") : "";
+  const paymentStatusKey = normalize(order?.paymentStatus);
+  let paymentLabel;
+  let paymentKey;
+
+  if (paymentStatusKey === "paid") {
+    paymentLabel = "Paid";
+    paymentKey = "paid";
+  } else if (paymentStatusKey === "sent") {
+    paymentLabel = "Sent";
+    paymentKey = "sent";
+  } else if (paymentStatusKey === "unsent") {
+    paymentLabel = "Unsent";
+    paymentKey = "unsent";
+  } else if (paymentStatusKey === "unpaid") {
+    paymentLabel = "Unpaid";
+    paymentKey = "unpaid";
+  } else {
+    const paymentMethod = normalize(order?.paymentTerms || order?.paymentType);
+    const isStripePaid = paymentMethod === "stripe";
+    const paymentSuccess = isStripePaid
+      ? true
+      : Number(total) > 0
+        ? Number(paid) >= Number(total)
+        : !!order?.paidInFull || normalize(order?.paymentStatus) === "success";
+    paymentLabel = paymentSuccess ? "Paid" : "Unpaid";
+    paymentKey = paymentSuccess ? "paid" : "unpaid";
+  }
   const itemsCount = Array.isArray(order?.items)
     ? order.items.length
     : Array.isArray(order?.images)

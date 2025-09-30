@@ -9,9 +9,9 @@ exports.getOutstandingBalance = require("./utils/freshbooksHandler").getOutstand
 exports.convertPngDpi = require('./convertPngDpi').convertPngDpi;
 
 const functions = require("firebase-functions");
-const { createAndSendInvoice } = require("./utils/invoiceCreation");
+const { createAndSendInvoice, getConsolidatedInvoicePdfUrl, getFreshBooksInvoiceDetails } = require("./utils/invoiceCreation");
 
-const { onCall } = require("firebase-functions/v2/https");
+const { onCall, HttpsError } = require("firebase-functions/v2/https");
 
 
 
@@ -19,7 +19,7 @@ const { sendOrderConfirmationEmail, sendOrderCompletionEmail } = require('./send
 const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 
 const { onRequest } = require("firebase-functions/v2/https");
-const { admin, db } = require('./firebaseAdmin');
+const { admin, db, FieldValue } = require('./firebaseAdmin');
 const { defineSecret } = require("firebase-functions/params");
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
 
@@ -64,7 +64,185 @@ const FRESHBOOKS_CLIENT_SECRET = defineSecret("FRESHBOOKS_CLIENT_SECRET");
 const FRESHBOOKS_REFRESH_TOKEN = defineSecret("FRESHBOOKS_REFRESH_TOKEN");
 const FRESHBOOKS_ACCOUNT_ID = defineSecret("FRESHBOOKS_ACCOUNT_ID");
 
-const { getConsolidatedInvoicePdfUrl } = require('./utils/invoiceCreation');
+async function getFreshbooksToken() {
+  try {
+    const tokenDoc = await db.collection("tokens").doc("freshbooks").get();
+    const tokenData = tokenDoc.data();
+
+    if (tokenDoc.exists && tokenData?.access_token) {
+      return tokenData.access_token;
+    }
+
+    console.warn("⚠️ No valid FreshBooks token found. Attempting refresh...");
+    const { refreshToken } = require("./refreshToken");
+    await refreshToken.run();
+    const refreshedDoc = await db.collection("tokens").doc("freshbooks").get();
+    const refreshedData = refreshedDoc.data();
+    if (!refreshedDoc.exists || !refreshedData?.access_token) {
+      throw new Error("Token refresh failed, still no valid token.");
+    }
+    return refreshedData.access_token;
+  } catch (err) {
+    console.error("❌ Failed to load FreshBooks token:", err?.stack || err);
+    throw err;
+  }
+}
+
+const normalizeKey = (value) => {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value);
+  }
+  if (typeof value === 'string') {
+    return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+  return '';
+};
+
+// Mapping based on https://www.freshbooks.com/api/invoices status table
+const FRESHBOOKS_STATUS_ID_TO_KEY = {
+  0: 'disputed',
+  1: 'draft',
+  2: 'sent',
+  3: 'viewed',
+  4: 'paid',
+  5: 'autopaid',
+  6: 'retry',
+  7: 'failed',
+  8: 'partial',
+};
+
+const FRESHBOOKS_STATUS_KEY_TO_PAYMENT = {
+  autobill: 'sent',
+  autobillable: 'sent',
+  autopaid: 'paid',
+  complete: 'paid',
+  created: 'unsent',
+  depositpartial: 'sent',
+  depositpaid: 'sent',
+  disputed: 'sent',
+  draft: 'unsent',
+  failed: 'sent',
+  invoiced: 'sent',
+  emailed: 'sent',
+  overdue: 'sent',
+  paid: 'paid',
+  partial: 'sent',
+  pending: 'sent',
+  retry: 'sent',
+  resolved: 'sent',
+  sent: 'sent',
+  success: 'paid',
+  unsent: 'unsent',
+  viewed: 'sent',
+  outstanding: 'sent',
+  unpaid: 'unpaid',
+};
+
+const parseFreshbooksStatusId = (invoice = {}) => {
+  const candidates = [
+    invoice?.status,
+    invoice?.status_id,
+    invoice?.statusid,
+    invoice?.status_code,
+    invoice?.statuscode,
+  ];
+  for (const raw of candidates) {
+    const num = Number(raw);
+    if (Number.isFinite(num)) return num;
+  }
+  return null;
+};
+
+function derivePaymentStatusFromInvoice(invoice) {
+  const statusId = parseFreshbooksStatusId(invoice);
+  const statusKeyFromId =
+    statusId !== null && Object.prototype.hasOwnProperty.call(FRESHBOOKS_STATUS_ID_TO_KEY, statusId)
+      ? FRESHBOOKS_STATUS_ID_TO_KEY[statusId]
+      : '';
+  const statusRaw = normalizeKey(
+    invoice?.status || invoice?.invoice_status || invoice?.state || statusKeyFromId
+  );
+  const emailStatusRaw = normalizeKey(invoice?.email_status);
+  const v3StatusRaw = normalizeKey(invoice?.v3_status || invoice?.display_status);
+  const paymentStatusRaw = normalizeKey(invoice?.payment_status);
+  const deliveryStatusRaw = normalizeKey(invoice?.delivery_status || invoice?.email_delivery_status);
+  const sentId = Number(
+    invoice?.sentid ?? invoice?.sent_id ?? invoice?.sentId ?? invoice?.sent ?? 0
+  );
+
+  const balanceFields = [
+    invoice?.balance?.amount,
+    invoice?.outstanding_balance,
+    invoice?.amount_outstanding,
+    invoice?.balance_due,
+    invoice?.outstanding?.amount,
+    invoice?.outstanding_amount,
+  ];
+  const numericBalance = balanceFields
+    .map((val) => Number(typeof val === 'string' ? val.replace(/[^0-9.-]/g, '') : val))
+    .find((val) => Number.isFinite(val));
+
+  if (statusRaw === 'paid' || statusRaw === 'complete') {
+    return 'paid';
+  }
+
+  if (Number.isFinite(numericBalance) && numericBalance <= 0) {
+    return 'paid';
+  }
+
+  if (statusRaw === 'draft' || statusRaw === 'created' || emailStatusRaw === 'draft') {
+    return 'unsent';
+  }
+
+  const statusCandidates = [
+    statusRaw,
+    v3StatusRaw,
+    emailStatusRaw,
+    paymentStatusRaw,
+    statusKeyFromId,
+    deliveryStatusRaw,
+  ]
+    .map((key) => normalizeKey(key))
+    .filter(Boolean);
+  for (const candidate of statusCandidates) {
+    const mapped = FRESHBOOKS_STATUS_KEY_TO_PAYMENT[candidate];
+    if (mapped) {
+      if (
+        mapped === 'unpaid' &&
+        (
+          statusRaw === 'draft' ||
+          statusRaw === 'created' ||
+          emailStatusRaw === 'draft' ||
+          emailStatusRaw === 'unsent' ||
+          deliveryStatusRaw === 'unsent' ||
+          sentId <= 0
+        )
+      ) {
+        return 'unsent';
+      }
+      if (mapped === 'paid' && Number.isFinite(numericBalance) && numericBalance > 0) {
+        // FreshBooks may report "paid" while an outstanding balance is still present; treat as sent.
+        return 'sent';
+      }
+      return mapped;
+    }
+  }
+
+  if ([
+    'sent',
+    'partial',
+    'viewed',
+    'autobillable',
+    'autobill',
+    'emailed',
+    'outstanding',
+  ].includes(statusRaw) || emailStatusRaw === 'sent') {
+    return 'sent';
+  }
+
+  return 'sent';
+}
 
 exports.createPaymentIntent = onRequest({ secrets: [STRIPE_SECRET_KEY] }, async (req, res) => {
   console.log("🔁 Incoming request:", req.method);
@@ -128,49 +306,406 @@ exports.createPaymentIntent = onRequest({ secrets: [STRIPE_SECRET_KEY] }, async 
 
 exports.createConsolidatedInvoice = onCall(
   { secrets: [FRESHBOOKS_ACCOUNT_ID] },
-  async (data, context) => {
-    let freshbooksToken;
-    try {
-      const tokenDoc = await db.collection("tokens").doc("freshbooks").get();
-      const tokenData = tokenDoc.data();
+  async (request) => {
+    const payload = request?.data || {};
+    const orderIdsRaw = Array.isArray(payload.orderIds) ? payload.orderIds : [];
+    const orderIds = orderIdsRaw
+      .filter((id) => typeof id === 'string' && id.trim())
+      .map((id) => id.trim());
+    const { orderIds: _ignoredOrderIds, ...invoiceInput } = payload;
 
-      if (!tokenDoc.exists || !tokenData?.access_token) {
-        console.warn("⚠️ No valid FreshBooks token found. Attempting refresh...");
-        const { refreshToken } = require("./refreshToken");
-        await refreshToken.run();
-        const refreshedDoc = await db.collection("tokens").doc("freshbooks").get();
-        const refreshedData = refreshedDoc.data();
-        if (!refreshedDoc.exists || !refreshedData?.access_token) {
-          throw new Error("Token refresh failed, still no valid token.");
-        }
-        freshbooksToken = refreshedData.access_token;
-      } else {
-        freshbooksToken = tokenData.access_token;
+    let freshbooksToken = null;
+    const freshbooksAccountId = FRESHBOOKS_ACCOUNT_ID.value();
+    const ensureFreshbooksToken = async () => {
+      if (freshbooksToken) return freshbooksToken;
+      try {
+        freshbooksToken = await getFreshbooksToken();
+        return freshbooksToken;
+      } catch (err) {
+        throw new HttpsError('internal', 'Failed to load FreshBooks token.');
       }
-    } catch (err) {
-      console.error("❌ Failed to load FreshBooks token:", err.stack || err);
-      return;
+    };
+
+    const tokenForCreation = await ensureFreshbooksToken();
+
+    const invoiceResult = await createAndSendInvoice({
+      ...invoiceInput,
+      freshbooksToken: tokenForCreation,
+      freshbooksAccountId,
+    });
+
+    const invoiceId = invoiceResult?.invoiceId || invoiceResult?.id;
+    if (!invoiceId) {
+      throw new HttpsError('internal', 'FreshBooks did not return an invoice ID.');
     }
 
-    const freshbooksAccountId = FRESHBOOKS_ACCOUNT_ID.value();
-
-    // Create and send the invoice, then fetch the PDF
-    const invoiceResult = await createAndSendInvoice({
-      ...data.data,
-      freshbooksToken,
-      freshbooksAccountId
-    });
-    // Extract the invoice ID from the result
-    const invoiceId = invoiceResult.id || invoiceResult.invoiceId;
-    // Generate and upload the PDF for the consolidated invoice
+    const storageUserId = invoiceInput?.userId || request?.auth?.uid || 'unknown';
     const pdfUrl = await getConsolidatedInvoicePdfUrl(
       invoiceId,
-      context.auth?.uid,
+      storageUserId,
       freshbooksToken,
       freshbooksAccountId
     );
-    // Return both the invoice ID and thdo e PDF URL
-    return { invoiceId, pdfUrl };
+
+    let invoiceDetails = null;
+    let paymentStatus = 'sent';
+    try {
+      invoiceDetails = await getFreshBooksInvoiceDetails(
+        invoiceId,
+        tokenForCreation,
+        freshbooksAccountId
+      );
+      paymentStatus = derivePaymentStatusFromInvoice(invoiceDetails);
+    } catch (err) {
+      console.warn(
+        `⚠️ Unable to fetch FreshBooks invoice details for ${invoiceId}:`,
+        err?.message || err
+      );
+    }
+
+    if (orderIds.length) {
+      const updates = orderIds.map((orderId) =>
+        db
+          .collection('orders')
+          .doc(orderId)
+          .update({
+            paymentStatus,
+            invoice: {
+              invoiceId,
+              pdfUrl,
+              type: 'consolidated',
+            },
+            invoiceStatusRaw:
+              invoiceDetails?.status || invoiceDetails?.invoice_status || null,
+            invoiceLastSyncedAt: FieldValue.serverTimestamp(),
+          })
+          .catch((err) => {
+            console.error(
+              `❌ Failed to update order ${orderId} with consolidated invoice info:`,
+              err
+            );
+          })
+      );
+      await Promise.all(updates);
+    }
+
+    return { invoiceId, pdfUrl, paymentStatus };
+  }
+);
+
+function extractInvoiceIdFromPayload(payload) {
+  const candidates = [
+    payload?.data?.invoice?.invoiceid,
+    payload?.data?.invoice?.id,
+    payload?.data?.invoice?.invoiceId,
+    payload?.data?.invoice?.invoice_id,
+    payload?.data?.payment?.invoiceid,
+    payload?.data?.payment?.invoice_id,
+    payload?.payload?.invoice?.id,
+    payload?.payload?.invoice?.invoiceid,
+    payload?.payload?.invoiceid,
+    payload?.invoice?.id,
+    payload?.invoice?.invoiceid,
+    payload?.invoiceid,
+    payload?.invoice_id,
+    payload?.object_id,
+    payload?.resource_id,
+    payload?.id,
+  ];
+
+  for (const value of candidates) {
+    if (value === undefined || value === null) continue;
+    if (typeof value === 'string' && value.trim() !== '') {
+      return value.trim();
+    }
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      return String(value);
+    }
+  }
+
+  return null;
+}
+
+exports.handleFreshBooksInvoiceWebhook = onRequest(
+  { secrets: [FRESHBOOKS_ACCOUNT_ID] },
+  async (req, res) => {
+    try {
+      if (req.method === 'GET') {
+        const challenge = req.query?.challenge || req.query?.hub_challenge || req.query?.verify;
+        if (challenge) {
+          res.status(200).send(String(challenge));
+        } else {
+          res.status(200).send('OK');
+        }
+        return;
+      }
+
+      if (req.method === 'OPTIONS') {
+        res.set('Access-Control-Allow-Origin', '*');
+        res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+        res.set('Access-Control-Allow-Headers', 'Content-Type');
+        res.status(204).send('');
+        return;
+      }
+
+      if (req.method !== 'POST') {
+        res.status(405).json({ error: 'Method not allowed' });
+        return;
+      }
+
+      const eventPayload = req.body || {};
+      const invoiceId = extractInvoiceIdFromPayload(eventPayload);
+      if (!invoiceId) {
+        console.warn('⚠️ FreshBooks webhook received without an identifiable invoice ID:', eventPayload);
+        res.status(200).json({ handled: false, reason: 'missing-invoice-id' });
+        return;
+      }
+
+      let token;
+      try {
+        token = await getFreshbooksToken();
+      } catch (err) {
+        console.error('❌ Failed to load FreshBooks token for webhook sync:', err?.stack || err);
+        res.status(500).json({ error: 'failed-to-load-token' });
+        return;
+      }
+
+      const freshbooksAccountId = FRESHBOOKS_ACCOUNT_ID.value();
+
+      let invoiceDetails = null;
+      let paymentStatus = 'sent';
+      try {
+        invoiceDetails = await getFreshBooksInvoiceDetails(invoiceId, token, freshbooksAccountId);
+        paymentStatus = derivePaymentStatusFromInvoice(invoiceDetails);
+      } catch (err) {
+        console.error('❌ Failed to fetch FreshBooks invoice details during webhook sync:', err?.stack || err);
+        res.status(200).json({ handled: false, reason: 'failed-to-fetch-invoice', invoiceId });
+        return;
+      }
+
+      const ordersSnap = await db
+        .collection('orders')
+        .where('invoice.invoiceId', '==', invoiceId)
+        .get();
+
+      if (ordersSnap.empty) {
+        console.info(`ℹ️ FreshBooks webhook for invoice ${invoiceId} but no matching orders found.`);
+        res.status(200).json({ handled: true, invoiceId, updatedOrders: 0, paymentStatus });
+        return;
+      }
+
+      const updates = [];
+      ordersSnap.forEach((docSnap) => {
+        const orderData = docSnap.data() || {};
+        if (orderData?.invoice?.type && orderData.invoice.type !== 'consolidated') {
+          return;
+        }
+
+        const updatePayload = {
+          invoiceLastSyncedAt: FieldValue.serverTimestamp(),
+          invoiceStatusRaw: invoiceDetails?.status || invoiceDetails?.invoice_status || null,
+        };
+
+        if (paymentStatus) {
+          updatePayload.paymentStatus = paymentStatus;
+        }
+
+        updates.push(
+          docSnap.ref
+            .update(updatePayload)
+            .catch((err) => {
+              console.error(`❌ Failed to update order ${docSnap.id} from FreshBooks webhook:`, err?.stack || err);
+            })
+        );
+      });
+
+      await Promise.all(updates);
+
+      res.status(200).json({
+        handled: true,
+        invoiceId,
+        paymentStatus,
+        updatedOrders: updates.length,
+      });
+    } catch (err) {
+      console.error('❌ Unexpected error handling FreshBooks webhook:', err?.stack || err);
+      res.status(500).json({ error: 'internal-error' });
+    }
+  }
+);
+
+exports.refreshOrderPaymentStatus = onCall(
+  { secrets: [FRESHBOOKS_ACCOUNT_ID] },
+  async (request) => {
+    const payload = request?.data || {};
+    let orderIds = [];
+    if (Array.isArray(payload.orderIds) && payload.orderIds.length) {
+      orderIds = payload.orderIds;
+    } else if (payload.orderId) {
+      orderIds = [payload.orderId];
+    }
+    console.log("Starting..")
+    orderIds = orderIds
+      .filter((id) => typeof id === 'string' && id.trim())
+      .map((id) => id.trim());
+
+    let scannedOrdersCount = 0;
+    if (!orderIds.length) {
+      console.log('⚠️ No orderIds provided; scanning for unpaid orders.');
+      const snapshot = await db.collection('orders').get();
+      scannedOrdersCount = snapshot.size;
+      orderIds = [];
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data() || {};
+        const statusKey = normalizeKey(data?.paymentStatus);
+        if (statusKey !== 'paid') {
+          orderIds.push(docSnap.id);
+        }
+      });
+      if (!orderIds.length) {
+        console.log('ℹ️ No unpaid orders found during refresh.');
+        return { results: [], processedOrders: 0, scannedOrders: scannedOrdersCount };
+      }
+      console.log(
+        `ℹ️ Identified ${orderIds.length} unpaid order(s) out of ${scannedOrdersCount} total for refresh.`
+      );
+    }
+
+    let freshbooksToken = null;
+    const freshbooksAccountId = FRESHBOOKS_ACCOUNT_ID.value();
+    const ensureFreshbooksToken = async () => {
+      if (freshbooksToken) return freshbooksToken;
+      try {
+        freshbooksToken = await getFreshbooksToken();
+        return freshbooksToken;
+      } catch (err) {
+        throw new HttpsError('internal', 'Failed to load FreshBooks token.');
+      }
+    };
+    const results = [];
+    let processedCount = 0;
+    let skippedPaidCount = 0;
+
+    for (const orderId of orderIds) {
+      try {
+        const docRef = db.collection('orders').doc(orderId);
+        const snap = await docRef.get();
+        if (!snap.exists) {
+          results.push({ orderId, error: 'not-found' });
+          continue;
+        }
+
+        const orderData = snap.data();
+        const termsKey = normalizeKey(orderData?.paymentTerms || orderData?.paymentType);
+        const statusKey = normalizeKey(orderData?.paymentStatus || '');
+        const invoiceId =
+          orderData?.invoice?.invoiceId ||
+          orderData?.invoice?.id ||
+          orderData?.invoiceId ||
+          null;
+
+        if (statusKey === 'paid') {
+          skippedPaidCount += 1;
+          continue;
+        }
+
+        console.log(
+          `🔍 FreshBooks sync: order ${orderId} (terms=${termsKey || 'n/a'}, invoice=${invoiceId || 'none'}, currentStatus=${orderData?.paymentStatus || 'unknown'})`
+        );
+
+        let nextStatus = orderData?.paymentStatus || null;
+        let invoiceDetails = null;
+
+        let shouldSyncWithFreshBooks = Boolean(invoiceId);
+
+        if (termsKey === 'stripe') {
+          nextStatus = 'paid';
+          shouldSyncWithFreshBooks = false;
+        } else if (!invoiceId) {
+          nextStatus = 'unsent';
+          shouldSyncWithFreshBooks = false;
+        }
+
+        if (shouldSyncWithFreshBooks) {
+          try {
+            const token = await ensureFreshbooksToken();
+            invoiceDetails = await getFreshBooksInvoiceDetails(
+              invoiceId,
+              token,
+              freshbooksAccountId
+            );
+            nextStatus = derivePaymentStatusFromInvoice(invoiceDetails);
+            const statusIdForLog = parseFreshbooksStatusId(invoiceDetails);
+            const remoteStatus =
+              (statusIdForLog !== null && FRESHBOOKS_STATUS_ID_TO_KEY[statusIdForLog]) ||
+              normalizeKey(
+                invoiceDetails?.status || invoiceDetails?.invoice_status || invoiceDetails?.state
+              );
+            const balance =
+              invoiceDetails?.balance?.amount ??
+              invoiceDetails?.outstanding_balance ??
+              invoiceDetails?.amount_outstanding ??
+              invoiceDetails?.balance_due ??
+              null;
+            console.log(
+              `📄 FreshBooks invoice ${invoiceId} -> remoteStatus=${remoteStatus || 'unknown'}${
+                statusIdForLog !== null ? ` (id=${statusIdForLog})` : ''
+              }, balance=${balance ?? 'unknown'}, derived=${nextStatus}`
+            );
+          } catch (err) {
+            console.warn(
+              `⚠️ Failed to sync invoice status for order ${orderId}:`,
+              err?.message || err
+            );
+            nextStatus = 'unsent';
+          }
+        }
+
+        if (!shouldSyncWithFreshBooks && !nextStatus) {
+          const total = Number(orderData?.total);
+          const amountPaid = Number(orderData?.amountPaid);
+          if (Number.isFinite(total) && Number.isFinite(amountPaid) && amountPaid >= total) {
+            nextStatus = 'paid';
+          } else {
+            nextStatus = 'unpaid';
+          }
+        }
+
+        const updatePayload = {
+          paymentStatus: nextStatus,
+          invoiceLastSyncedAt: FieldValue.serverTimestamp(),
+        };
+
+        if (invoiceDetails) {
+          updatePayload.invoiceStatusRaw = invoiceDetails?.status || invoiceDetails?.invoice_status || null;
+        }
+
+        if (invoiceId && (!orderData.invoice || orderData.invoice.invoiceId !== invoiceId)) {
+          updatePayload.invoice = {
+            ...(orderData.invoice || {}),
+            invoiceId,
+          };
+        }
+
+        await docRef.update(updatePayload);
+        console.log(
+          `✅ Updated order ${orderId} paymentStatus ${orderData?.paymentStatus || 'unknown'} -> ${nextStatus}`
+        );
+        results.push({ orderId, paymentStatus: nextStatus });
+        processedCount += 1;
+      } catch (err) {
+        console.error(`❌ refreshOrderPaymentStatus failed for ${orderId}:`, err);
+        results.push({ orderId, error: err?.message || 'unknown-error' });
+        processedCount += 1;
+      }
+    }
+
+    return {
+      results,
+      processedOrders: processedCount,
+      skippedPaidOrders: skippedPaidCount,
+      scannedOrders: scannedOrdersCount || orderIds.length + skippedPaidCount,
+    };
   }
 );
 
