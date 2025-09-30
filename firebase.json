@@ -1,9 +1,13 @@
 {
-  "functions": {
-    "source": "server/functions",
-    "runtime": "nodejs22",
-    "memory": "2GB",
-    "timeoutSeconds": 300
+  "functions": [
+    {
+      "source": "server/functions",
+      "codebase": "default",
+      "runtime": "nodejs22"
+    }
+  ],
+  "firestore": {
+    "rules": "firestore.rules"
   },
   "storage": {
     "rules": "storage.rules"
@@ -12,22 +16,17 @@
     "rules": "database.rules.json"
   },
   "emulators": {
-    "functions": { "port": 5001 },
-    "firestore": { "port": 8080 },
-    "storage": { "port": 9199 },
-    "auth": { "port": 9099 },
-    "database": { "port": 9000 },
-    "pubsub": { "port": 8083 },
-    "ui": { "enabled": true }
+    "ui": { "enabled": true, "port": 4000 },
+    "functions": { "port": 5001, "host": "127.0.0.1" },
+    "firestore": { "port": 8085, "host": "127.0.0.1" },
+    "database": { "port": 9000, "host": "127.0.0.1" },
+    "pubsub": { "port": 8083, "host": "127.0.0.1" },
+    "storage": { "port": 9199, "host": "127.0.0.1" },
+    "hosting": { "port": 5002, "host": "127.0.0.1" }
   },
   "hosting": {
+    "site": "sodtf-fb",
     "public": "build",
-    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
-    "rewrites": [
-      {
-        "source": "**",
-        "destination": "/index.html"
-      }
-    ]
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"]
   }
 }

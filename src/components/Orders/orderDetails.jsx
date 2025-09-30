@@ -9,9 +9,9 @@ import {
   arrayUnion,
   serverTimestamp,
 } from "firebase/firestore";
-import { db } from "../../firebase";
+import { db, functions as firebaseFunctions } from "../../firebase";
 import { EmailOutlined, PhoneOutlined } from "@mui/icons-material";
-import { getFunctions, httpsCallable } from "firebase/functions";
+import { httpsCallable } from "firebase/functions";
 import { getAuth } from "firebase/auth";
 import {
   getStorage,
@@ -54,8 +54,11 @@ export default function OrderDetails({
   const [enlargedImage, setEnlargedImage] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [isCreatingInvoice, setIsCreatingInvoice] = useState(false);
+  const [isRefreshingPaymentStatus, setIsRefreshingPaymentStatus] =
+    useState(false);
   const [cropToast, setCropToast] = useState("");
   const [isBuildingSheets, setIsBuildingSheets] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
   const [buildUploadedCount, setBuildUploadedCount] = useState(0);
   const [buildUploadTotal, setBuildUploadTotal] = useState(0);
   const [statusOpen, setStatusOpen] = useState(false);
@@ -630,34 +633,70 @@ export default function OrderDetails({
   }, [selectedOrder?.status, currentStatus]);
 
   const paymentInfo = useMemo(() => {
+    const normalize = (value) =>
+      typeof value === "string"
+        ? value.toLowerCase().replace(/[\s_-]+/g, "")
+        : "";
+
+    const statusKey = normalize(selectedOrder?.paymentStatus);
+    if (statusKey === "paid") {
+      return {
+        success: true,
+        label: "Paid",
+        cls: "od-tag od-tag--pay-success",
+      };
+    }
+    if (statusKey === "sent") {
+      return {
+        success: false,
+        label: "Invoice sent",
+        cls: "od-tag od-tag--pay-sent",
+      };
+    }
+    if (statusKey === "unsent") {
+      return {
+        success: false,
+        label: "Invoice not sent",
+        cls: "od-tag od-tag--pay-unsent",
+      };
+    }
+    if (statusKey === "unpaid") {
+      return {
+        success: false,
+        label: "Unpaid",
+        cls: "od-tag od-tag--pay-unpaid",
+      };
+    }
+
     const total = Number(
       selectedOrder?.total ?? selectedOrder?.amount ?? selectedOrder?.price ?? 0
     );
     const paid = Number(selectedOrder?.amountPaid ?? 0);
-    const isStripePaid = String(
-      selectedOrder?.paymentTerms || selectedOrder?.paymentType || ""
-    )
-      .toLowerCase()
-      .includes("stripe");
-    const success = isStripePaid
-      ? true
-      : total > 0
-        ? paid >= total
-        : !!selectedOrder?.paidInFull ||
-          selectedOrder?.paymentStatus === "success";
+    const paymentTermsKey = normalize(
+      selectedOrder?.paymentTerms || selectedOrder?.paymentType
+    );
+    const success =
+      paymentTermsKey === "stripe"
+        ? true
+        : total > 0
+          ? paid >= total
+          : !!selectedOrder?.paidInFull || statusKey === "success";
     return {
       success,
-      label: success ? "Payment success" : "Payment pending",
+      label: success ? "Paid" : "Payment pending",
       cls: success
         ? "od-tag od-tag--pay-success"
         : "od-tag od-tag--pay-pending",
     };
   }, [
-    selectedOrder?.total,
-    selectedOrder?.amountPaid,
     selectedOrder?.paymentStatus,
+    selectedOrder?.total,
+    selectedOrder?.amount,
+    selectedOrder?.price,
+    selectedOrder?.amountPaid,
     selectedOrder?.paymentTerms,
     selectedOrder?.paymentType,
+    selectedOrder?.paidInFull,
   ]);
 
   useEffect(() => {
@@ -829,6 +868,62 @@ export default function OrderDetails({
     }
   };
 
+  const callRefreshOrderPaymentStatus = useCallback(async (orderIds) => {
+    if (!Array.isArray(orderIds) || orderIds.length === 0) {
+      return { results: [] };
+    }
+
+    const baseUrl = process.env.REACT_APP_FUNCTIONS_BASE_URL;
+    if (!baseUrl) {
+      throw new Error(
+        "REACT_APP_FUNCTIONS_BASE_URL is not defined; cannot call refreshOrderPaymentStatus URL."
+      );
+    }
+
+    const authInstance = getAuth();
+    const currentUser = authInstance.currentUser;
+    const token = currentUser ? await currentUser.getIdToken() : null;
+
+    const endpoint = `${baseUrl.replace(/\/$/, "")}/refreshOrderPaymentStatus`;
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ data: { orderIds } }),
+    });
+
+    const text = await response.text();
+    let payload = null;
+    if (text) {
+      try {
+        payload = JSON.parse(text);
+      } catch (err) {
+        console.warn(
+          "⚠️ Failed to parse refreshOrderPaymentStatus response JSON:",
+          err,
+          text
+        );
+        throw new Error(
+          `Invalid JSON from refreshOrderPaymentStatus: ${text.slice(0, 200)}`
+        );
+      }
+    }
+
+    if (!response.ok) {
+      const errorInfo = payload?.error || payload;
+      const message =
+        (typeof errorInfo?.message === "string" && errorInfo.message) ||
+        response.statusText ||
+        `HTTP ${response.status}`;
+      throw new Error(message);
+    }
+
+    const resultPayload = payload?.result ?? payload ?? {};
+    return resultPayload;
+  }, []);
+
   if (!selectedOrder) return null;
 
   const createdAt = fmtDateTime(selectedOrder.createdAt);
@@ -887,6 +982,65 @@ export default function OrderDetails({
     }
   };
 
+  const refreshPaymentStatus = async () => {
+    const orderId = selectedOrder?.id;
+    if (!orderId) {
+      console.warn("⚠️ Cannot refresh payment status without an order ID.");
+      return;
+    }
+
+    setIsRefreshingPaymentStatus(true);
+    try {
+      const payload = await callRefreshOrderPaymentStatus([orderId]);
+      const results = Array.isArray(payload?.results) ? payload.results : [];
+
+      if (!results.length) {
+        console.log(
+          `🔄 FreshBooks payment refresh returned no results for order ${orderId}.`,
+          payload
+        );
+      }
+
+      const fallbackInvoiceId =
+        selectedOrder?.invoice?.invoiceId ||
+        selectedOrder?.invoiceId ||
+        "unknown";
+
+      results.forEach((result) => {
+        const status = result?.paymentStatus || "(no status returned)";
+        const resultOrderId = result?.orderId || orderId;
+        const invoiceId =
+          result?.invoiceId ||
+          result?.invoice_id ||
+          result?.invoiceNumber ||
+          fallbackInvoiceId;
+
+        console.log(
+          `📦 FreshBooks raw response for order ${resultOrderId} (invoice ${invoiceId}):`,
+          result
+        );
+
+        if (result?.error) {
+          console.warn(
+            `⚠️ FreshBooks payment refresh error for order ${resultOrderId} (invoice ${invoiceId}):`,
+            result.error
+          );
+        } else {
+          console.log(
+            `🔁 FreshBooks payment refresh for order ${resultOrderId} (invoice ${invoiceId}): ${status}`
+          );
+        }
+      });
+    } catch (err) {
+      console.error(
+        `❌ Failed to refresh payment status for order ${orderId}:`,
+        err
+      );
+    } finally {
+      setIsRefreshingPaymentStatus(false);
+    }
+  };
+
   // Send single-order consolidated invoice (same flow as InvoicesPanel but for one order)
   const handleSendInvoice = async () => {
     try {
@@ -912,7 +1066,7 @@ export default function OrderDetails({
       setIsCreatingInvoice(true);
 
       const createInvoiceFn = httpsCallable(
-        getFunctions(),
+        firebaseFunctions,
         "createConsolidatedInvoice"
       );
       const payload = {
@@ -924,11 +1078,16 @@ export default function OrderDetails({
         userId: selectedOrder?.customerId,
         rate: customerData?.rate ?? 0,
         paymentType: "Net 30",
+        orderIds: selectedOrder?.id ? [selectedOrder.id] : [],
       };
 
       const result = await createInvoiceFn(payload);
-      const { invoiceId, pdfUrl } = result?.data || {};
-      console.log("✅ Single-order invoice created:", { invoiceId, pdfUrl });
+      const { invoiceId, pdfUrl, paymentStatus } = result?.data || {};
+      console.log("✅ Single-order invoice created:", {
+        invoiceId,
+        pdfUrl,
+        paymentStatus,
+      });
 
       if (pdfUrl) {
         alert(`Invoice created! You can download it here:\n${pdfUrl}`);
@@ -953,6 +1112,18 @@ export default function OrderDetails({
         );
       } catch (updateErr) {
         console.error("❌ Failed to update stackedOrders:", updateErr);
+      }
+
+      try {
+        await callRefreshOrderPaymentStatus(
+          selectedOrder?.id ? [selectedOrder.id] : []
+        );
+        console.log("🔄 Payment status refreshed for order", selectedOrder?.id);
+      } catch (refreshErr) {
+        console.warn(
+          "⚠️ Failed to refresh payment status after single-order invoice:",
+          refreshErr
+        );
       }
     } catch (err) {
       console.error("❌ Error creating invoice:", err);
@@ -1032,7 +1203,6 @@ export default function OrderDetails({
           </div>
         </div>
         <div className="od-head-actions">
-          <button className="op-btn">Edit</button>
           <div className="od-menu">
             <button className="op-btn" onClick={() => setMenuOpen((v) => !v)}>
               More actions ▾
@@ -1128,7 +1298,13 @@ export default function OrderDetails({
           <section className="od-card">
             <div className="od-card__header">
               <div className="od-card__title">Order Items</div>
-              <div>
+              <div className="od-head-actions">
+                <button
+                  className="op-btn"
+                  onClick={() => setIsEditing(!isEditing)}
+                >
+                  Edit
+                </button>
                 <button
                   className="op-btn op-btn--primary"
                   onClick={handleBuildSheets}
@@ -1212,124 +1388,124 @@ export default function OrderDetails({
                 );
               })}
             </div>
+            <div className="od-actions od-actions--row"></div>
+            {isEditing && (
+              <>
+                <div className="od-card__header">
+                  <div className="od-card__title">Modify Order</div>
+                </div>
+                <div className="od-rows">
+                  <div className="od-row">
+                    <span>Add method</span>
+                    <div>
+                      <label style={{ marginRight: 12 }}>
+                        <input
+                          type="radio"
+                          checked={addMode === "url"}
+                          onChange={() => setAddMode("url")}
+                        />{" "}
+                        Attach by Firebase URL
+                      </label>
+                      <label>
+                        <input
+                          type="radio"
+                          checked={addMode === "upload"}
+                          onChange={() => setAddMode("upload")}
+                        />{" "}
+                        Upload file to Firebase
+                      </label>
+                    </div>
+                  </div>
 
+                  {addMode === "url" ? (
+                    <>
+                      <div className="od-row">
+                        <span>Firebase URL</span>
+                        <input
+                          type="text"
+                          value={newUrl}
+                          onChange={(e) => setNewUrl(e.target.value)}
+                          placeholder="https://firebasestorage.googleapis.com/..."
+                          style={{ width: "100%" }}
+                        />
+                      </div>
+                      <div className="od-row">
+                        <span>Name (optional)</span>
+                        <input
+                          type="text"
+                          value={newUrlName}
+                          onChange={(e) => setNewUrlName(e.target.value)}
+                          placeholder="Display name"
+                        />
+                      </div>
+                      <div className="od-row">
+                        <span>Quantity</span>
+                        <input
+                          type="number"
+                          min={1}
+                          value={newUrlQty}
+                          onChange={(e) => setNewUrlQty(e.target.value)}
+                          style={{ width: 80 }}
+                        />
+                      </div>
+                      <div className="od-actions od-actions--row">
+                        <button
+                          className="op-btn op-btn--primary"
+                          onClick={handleAttachViaUrl}
+                          disabled={isAttaching}
+                        >
+                          {isAttaching ? "Attaching…" : "Attach picture"}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="od-row">
+                        <span>Image file</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) =>
+                            setUploadFile(e.target.files?.[0] || null)
+                          }
+                        />
+                      </div>
+                      <div className="od-row">
+                        <span>Name</span>
+                        <input
+                          type="text"
+                          value={uploadName}
+                          onChange={(e) => setUploadName(e.target.value)}
+                          placeholder="e.g., design.png"
+                        />
+                      </div>
+                      <div className="od-row">
+                        <span>Quantity</span>
+                        <input
+                          type="number"
+                          min={1}
+                          value={uploadQty}
+                          onChange={(e) => setUploadQty(e.target.value)}
+                          style={{ width: 80 }}
+                        />
+                      </div>
+                      <div className="od-actions od-actions--row">
+                        <button
+                          className="op-btn op-btn--primary"
+                          onClick={handleAttachViaUpload}
+                          disabled={isAttaching}
+                        >
+                          {isAttaching ? "Uploading…" : "Upload & attach"}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </>
+            )}
             <div className="od-actions od-actions--row">
               <button className="op-btn">Fulfill item</button>
               <button className="op-btn">Create shipping label</button>
-            </div>
-          </section>
-
-          {/* Modify Order: Attach Pictures */}
-          <section className="od-card">
-            <div className="od-card__header">
-              <div className="od-card__title">Modify Order</div>
-            </div>
-            <div className="od-rows">
-              <div className="od-row">
-                <span>Add method</span>
-                <div>
-                  <label style={{ marginRight: 12 }}>
-                    <input
-                      type="radio"
-                      checked={addMode === "url"}
-                      onChange={() => setAddMode("url")}
-                    />{" "}
-                    Attach by Firebase URL
-                  </label>
-                  <label>
-                    <input
-                      type="radio"
-                      checked={addMode === "upload"}
-                      onChange={() => setAddMode("upload")}
-                    />{" "}
-                    Upload file to Firebase
-                  </label>
-                </div>
-              </div>
-
-              {addMode === "url" ? (
-                <>
-                  <div className="od-row">
-                    <span>Firebase URL</span>
-                    <input
-                      type="text"
-                      value={newUrl}
-                      onChange={(e) => setNewUrl(e.target.value)}
-                      placeholder="https://firebasestorage.googleapis.com/..."
-                      style={{ width: "100%" }}
-                    />
-                  </div>
-                  <div className="od-row">
-                    <span>Name (optional)</span>
-                    <input
-                      type="text"
-                      value={newUrlName}
-                      onChange={(e) => setNewUrlName(e.target.value)}
-                      placeholder="Display name"
-                    />
-                  </div>
-                  <div className="od-row">
-                    <span>Quantity</span>
-                    <input
-                      type="number"
-                      min={1}
-                      value={newUrlQty}
-                      onChange={(e) => setNewUrlQty(e.target.value)}
-                      style={{ width: 80 }}
-                    />
-                  </div>
-                  <div className="od-actions od-actions--row">
-                    <button
-                      className="op-btn op-btn--primary"
-                      onClick={handleAttachViaUrl}
-                      disabled={isAttaching}
-                    >
-                      {isAttaching ? "Attaching…" : "Attach picture"}
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="od-row">
-                    <span>Image file</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) =>
-                        setUploadFile(e.target.files?.[0] || null)
-                      }
-                    />
-                  </div>
-                  <div className="od-row">
-                    <span>Name</span>
-                    <input
-                      type="text"
-                      value={uploadName}
-                      onChange={(e) => setUploadName(e.target.value)}
-                      placeholder="e.g., design.png"
-                    />
-                  </div>
-                  <div className="od-row">
-                    <span>Quantity</span>
-                    <input
-                      type="number"
-                      min={1}
-                      value={uploadQty}
-                      onChange={(e) => setUploadQty(e.target.value)}
-                      style={{ width: 80 }}
-                    />
-                  </div>
-                  <div className="od-actions od-actions--row">
-                    <button
-                      className="op-btn op-btn--primary"
-                      onClick={handleAttachViaUpload}
-                      disabled={isAttaching}
-                    >
-                      {isAttaching ? "Uploading…" : "Upload & attach"}
-                    </button>
-                  </div>
-                </>
-              )}
             </div>
           </section>
 
@@ -1377,6 +1553,15 @@ export default function OrderDetails({
                 {isCreatingInvoice ? "Creating..." : "Send invoice"}
               </button>
               <button className="op-btn">Collect payment</button>
+              <button
+                className="op-btn"
+                onClick={refreshPaymentStatus}
+                disabled={isRefreshingPaymentStatus}
+              >
+                {isRefreshingPaymentStatus
+                  ? "Refreshing..."
+                  : "Refresh payment status"}
+              </button>
             </div>
           </section>
 

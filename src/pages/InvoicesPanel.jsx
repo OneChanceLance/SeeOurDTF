@@ -13,7 +13,6 @@ import { db } from "../firebase";
 import "./InvoicesPanel.scss";
 import { CircularProgress, Divider, Pagination } from "@mui/material";
 import { getFunctions, httpsCallable } from "firebase/functions";
-import { functions } from "../firebase"; // Adjust if your firebase export is different
 
 const InvoicesPanel = ({ users, stackedOrders, orders }) => {
   const [searchTerm, setSearchTerm] = useState("");
@@ -133,13 +132,14 @@ const InvoicesPanel = ({ users, stackedOrders, orders }) => {
         userId: matchingUser?.id,
         rate: matchingUser?.rate ?? 0,
         paymentType: "Net 30", // or dynamically set
+        orderIds: checkedOrders,
       };
 
       const result = await createInvoiceFn(payload);
 
       // Destructure invoiceId and pdfUrl from result.data
-      const { invoiceId, pdfUrl } = result.data;
-      console.log("✅ Invoice created:", { invoiceId, pdfUrl });
+      const { invoiceId, pdfUrl, paymentStatus } = result.data;
+      console.log("✅ Invoice created:", { invoiceId, pdfUrl, paymentStatus });
       if (pdfUrl) {
         alert(`Invoice created! You can download it here:\n${pdfUrl}`);
         window.open(pdfUrl, "_blank");
@@ -174,6 +174,20 @@ const InvoicesPanel = ({ users, stackedOrders, orders }) => {
         console.log("✅ Removed selected orders & updated lastCleared.");
       } catch (updateError) {
         console.error("❌ Failed to update stackedOrders:", updateError);
+      }
+
+      try {
+        const refreshFn = httpsCallable(
+          getFunctions(),
+          "refreshOrderPaymentStatus"
+        );
+        await refreshFn({ orderIds: checkedOrders });
+        console.log("🔄 Payment statuses refreshed for:", checkedOrders);
+      } catch (refreshErr) {
+        console.warn(
+          "⚠️ Failed to refresh payment status after invoice creation:",
+          refreshErr
+        );
       }
       setCheckedOrders([]);
       setSelectedOrder("");

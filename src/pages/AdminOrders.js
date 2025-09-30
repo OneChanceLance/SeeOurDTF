@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import OrdersPanel from "./OrdersPanel";
 import ImagesPanel from "./ImagesPanel";
 import { getAuth } from "firebase/auth";
@@ -659,6 +659,222 @@ export default function OrdersPage() {
     return parseInt(localStorage.getItem("lastKnownOrderTimestamp") || "0", 10);
   });
 
+  const [visibleOrderIds, setVisibleOrderIds] = useState([]);
+  const lastVisibleSyncKeyRef = useRef('');
+
+  const normalizeString = (value) =>
+    typeof value === 'string' ? value.toLowerCase().trim() : '';
+
+  const handleVisibleOrdersChange = useCallback((ids = []) => {
+    setVisibleOrderIds((prev) => {
+      if (prev.length === ids.length && prev.every((id, index) => id === ids[index])) {
+        return prev;
+      }
+      return ids;
+    });
+  }, []);
+
+  const callRefreshOrderPaymentStatus = useCallback(async (orderIds) => {
+    if (!Array.isArray(orderIds) || orderIds.length === 0) {
+      return { results: [] };
+    }
+
+    const baseUrl = process.env.REACT_APP_FUNCTIONS_BASE_URL;
+    if (!baseUrl) {
+      throw new Error(
+        "REACT_APP_FUNCTIONS_BASE_URL is not defined; cannot call refreshOrderPaymentStatus URL."
+      );
+    }
+
+    const authInstance = getAuth();
+    const currentUser = authInstance.currentUser;
+    const token = currentUser ? await currentUser.getIdToken() : null;
+
+    const endpoint = `${baseUrl.replace(/\/$/, '')}/refreshOrderPaymentStatus`;
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ data: { orderIds } }),
+    });
+
+    const text = await response.text();
+    let payload = null;
+    if (text) {
+      try {
+        payload = JSON.parse(text);
+      } catch (err) {
+        console.warn(
+          "⚠️ Failed to parse refreshOrderPaymentStatus response JSON:",
+          err,
+          text
+        );
+        throw new Error(`Invalid JSON from refreshOrderPaymentStatus: ${text.slice(0, 200)}`);
+      }
+    }
+
+    if (!response.ok) {
+      const errorInfo = payload?.error || payload;
+      const message =
+        (typeof errorInfo?.message === "string" && errorInfo.message) ||
+        response.statusText ||
+        `HTTP ${response.status}`;
+      throw new Error(message);
+    }
+
+    const resultPayload = payload?.result ?? payload ?? {};
+    return resultPayload;
+  }, []);
+
+  const syncFreshBooksStatusesForOrders = useCallback(async (ordersList) => {
+    if (!Array.isArray(ordersList) || ordersList.length === 0) {
+      console.log("🔎 No orders available for FreshBooks status evaluation");
+      return null;
+    }
+
+    console.log(`🔎 Checking FreshBooks status for ${ordersList.length} orders`);
+    const normalize = (value) =>
+      typeof value === "string"
+        ? value.toLowerCase().replace(/[^a-z0-9]/g, "")
+        : "";
+
+    const candidates = new Set();
+    let consolidatedPending = 0;
+    let net30Pending = 0;
+    let otherPending = 0;
+    let missingInvoiceCount = 0;
+    let alreadyPaidCount = 0;
+
+    for (const order of ordersList) {
+      const invoiceCandidates = [
+        order?.invoice?.invoiceId,
+        order?.invoice?.id,
+        order?.invoiceId,
+      ];
+      const resolvedInvoiceId = invoiceCandidates
+        .map((candidate) => {
+          if (candidate === null || candidate === undefined) return "";
+          const value = String(candidate).trim();
+          return value;
+        })
+        .find((value) => Boolean(value)) || null;
+
+      const invoiceType = String(order?.invoice?.type || "").toLowerCase();
+      const termsKey = normalize(order?.paymentTerms || order?.paymentType || "");
+      const statusKey = normalize(order?.paymentStatus || "");
+
+      if (statusKey === "paid") {
+        console.log(`✅ Order ${order.id} already marked paid; skipping FreshBooks sync`);
+        alreadyPaidCount += 1;
+        continue;
+      }
+
+      if (!resolvedInvoiceId) {
+        console.log(
+          `↪️ Order ${order.id} has no FreshBooks invoice ID; marking as unsent.`
+        );
+        missingInvoiceCount += 1;
+        otherPending += 1;
+        candidates.add(order.id);
+        continue;
+      }
+
+      candidates.add(order.id);
+      if (invoiceType === "consolidated") {
+        consolidatedPending += 1;
+      } else if (termsKey === "net30" || termsKey === "netthirty") {
+        net30Pending += 1;
+      } else {
+        otherPending += 1;
+      }
+
+      console.log(
+        `📌 Queued FreshBooks sync for order ${order.id} (invoice ${resolvedInvoiceId}, status ${order?.paymentStatus || "unknown"})`
+      );
+    }
+
+    if (missingInvoiceCount > 0) {
+      console.log(
+        `ℹ️ ${missingInvoiceCount} order(s) will be marked as 'unsent' due to missing FreshBooks invoice IDs.`
+      );
+    }
+
+    if (alreadyPaidCount > 0) {
+      console.log(`ℹ️ ${alreadyPaidCount} order(s) already marked paid were skipped.`);
+    }
+
+    if (candidates.size === 0) {
+      console.log(
+        "✅ No unpaid FreshBooks invoices need syncing after evaluation"
+      );
+      return null;
+    }
+
+    console.log(
+      `🧾 Orders queued for FreshBooks sync — Consolidated: ${consolidatedPending}, Net 30: ${net30Pending}, Other: ${otherPending}`
+    );
+
+    const overrides = new Map();
+    const orderIds = Array.from(candidates);
+    const chunkSize = 20;
+
+    for (let i = 0; i < orderIds.length; i += chunkSize) {
+      const chunk = orderIds.slice(i, i + chunkSize);
+      console.log("🔁 Syncing chunk with FreshBooks:", chunk);
+
+      let payload;
+      try {
+        payload = await callRefreshOrderPaymentStatus(chunk);
+      } catch (chunkError) {
+        console.warn("⚠️ FreshBooks chunk sync failed:", chunkError, chunk);
+        continue;
+      }
+
+      const results = Array.isArray(payload?.results) ? payload.results : [];
+
+      if (!results.length) {
+        console.log(
+          "ℹ️ FreshBooks returned no payment updates for chunk:",
+          chunk
+        );
+      }
+
+      for (const result of results) {
+        const orderId = result?.orderId;
+        const paymentStatus = result?.paymentStatus;
+        const invoiceForLog =
+          result?.invoiceId ||
+          result?.invoice_id ||
+          result?.invoiceNumber ||
+          '(unknown)';
+
+        console.log(
+          `📦 FreshBooks raw response for order ${orderId || '(unknown)'} (invoice ${invoiceForLog}):`,
+          result
+        );
+
+        if (result?.error) {
+          console.warn(
+            `⚠️ FreshBooks returned an error for order ${orderId || '(unknown)'}`,
+            result.error
+          );
+          continue;
+        }
+
+        if (!orderId || !paymentStatus) {
+          continue;
+        }
+
+        console.log(`💾 FreshBooks returned status '${paymentStatus}' for order ${orderId}`);
+        overrides.set(orderId, { paymentStatus });
+      }
+    }
+
+    return overrides.size ? overrides : null;
+  }, [callRefreshOrderPaymentStatus]);
+
   const setupOrdersPolling = async () => {
     try {
       const snapshot = await getDocs(query(collection(db, "orders"), orderBy("createdAt", "desc")));
@@ -693,10 +909,90 @@ export default function OrdersPage() {
       }
 
       setNewOrderCount(newOrders.length);
+      if (selectedPage === 'orders') {
+        lastVisibleSyncKeyRef.current = '';
+      }
+
     } catch (error) {
       console.error("❌ Failed to fetch orders:", error);
     }
   };
+
+  useEffect(() => {
+    if (selectedPage !== 'orders') {
+      setVisibleOrderIds([]);
+      lastVisibleSyncKeyRef.current = '';
+    }
+  }, [selectedPage]);
+
+  useEffect(() => {
+    if (selectedPage !== 'orders') {
+      lastVisibleSyncKeyRef.current = '';
+      return;
+    }
+
+    if (!visibleOrderIds.length) {
+      return;
+    }
+
+    const subset = orders.filter((order) => visibleOrderIds.includes(order.id));
+
+    if (!subset.length) {
+      return;
+    }
+
+    const key = subset
+      .map((order) => {
+        const invoiceId =
+          order?.invoice?.invoiceId ||
+          order?.invoice?.id ||
+          order?.invoiceId ||
+          '';
+        return `${order.id}:${invoiceId}`;
+      })
+      .sort()
+      .join('|');
+
+    if (!key || key === lastVisibleSyncKeyRef.current) {
+      return;
+    }
+
+    lastVisibleSyncKeyRef.current = key;
+
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const overrides = await syncFreshBooksStatusesForOrders(subset);
+        if (!overrides || overrides.size === 0 || cancelled) return;
+
+        setOrders((prev) => {
+          let changed = false;
+          const next = prev.map((order) => {
+            const override = overrides.get(order.id);
+            if (!override) return order;
+            const prevStatus = normalizeString(order.paymentStatus);
+            const nextStatus = normalizeString(override.paymentStatus);
+            if (prevStatus === nextStatus) {
+              return order;
+            }
+            changed = true;
+            return {
+              ...order,
+              paymentStatus: override.paymentStatus,
+            };
+          });
+          return changed ? next : prev;
+        });
+      } catch (err) {
+        console.warn('⚠️ Failed to sync FreshBooks payment statuses for visible orders:', err);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedPage, visibleOrderIds, orders, syncFreshBooksStatusesForOrders]);
 
   // Delete all orders function
   const deleteAllOrders = async () => {
@@ -791,20 +1087,7 @@ export default function OrdersPage() {
   }, []);
 
   useEffect(() => {
-    const fetchOrders = async () => {
-      try {
-        const querySnapshot = await getDocs(collection(db, "orders"));
-        const orderData = querySnapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        }));
-        setOrders(orderData);
-      } catch (error) {
-        console.error("Error fetching orders:", error);
-      }
-
-    };
-    fetchOrders()
+    setupOrdersPolling();
   }, []);
 
   useEffect(() => {
@@ -1035,6 +1318,7 @@ export default function OrdersPage() {
               users={users}
               fetchOrders={setupOrdersPolling}
               resetSelectedOrder={resetSelectedOrder}
+              onVisibleOrdersChange={handleVisibleOrdersChange}
             />
           )}
           {selectedPage === 'artOrders' && <ImagesPanel />}
@@ -1053,4 +1337,3 @@ export default function OrdersPage() {
 
   return null;
 }
-
