@@ -704,7 +704,7 @@ exports.submitOrder = onRequest(
                 subtotal,
                 amountPaid,
                 items: itemsForEmail,
-                trackUrl: `https://sodtf.com/profile/orders/${encodeURIComponent(orderId)}`
+                trackUrl: `https://www.sodtf.com/profile/orders/${encodeURIComponent(orderId)}`
               });
               const userDoc = await db.collection('users').doc(userId).get();
               const fallbackEmail = userDoc.exists ? (userDoc.data().email || '') : '';
@@ -796,7 +796,7 @@ exports.submitOrder = onRequest(
                 subtotal,
                 amountPaid,
                 items: itemsForEmail,
-                trackUrl: `https://sodtf.com/profile/orders/${encodeURIComponent(orderId)}`
+                trackUrl: `https://www.sodtf.com/profile/orders/${encodeURIComponent(orderId)}`
               });
               await sendOrderConfirmationEmail({ to: email, subject: 'Your Order with See Our Designs is Confirmed!', html: confirmationHtml });
               await db.collection('orders').doc(orderId).update({ confirmationEmailSent: true });

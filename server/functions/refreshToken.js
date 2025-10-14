@@ -10,7 +10,7 @@ const FRESHBOOKS_CLIENT_SECRET = defineSecret("FRESHBOOKS_CLIENT_SECRET");
 const FRESHBOOKS_REFRESH_TOKEN = defineSecret("FRESHBOOKS_REFRESH_TOKEN");
 
 const CLIENT_ID = "b7d9ae4f2530780131f8dee42be482ca310923c9a56cb83171f22a8a8308c8c9";
-const REDIRECT_URI = "https://sodtf.com/oauth/callback";
+const REDIRECT_URI = "https://www.sodtf.com/oauth/callback";
 
 const readSecret = (secretHandle, envKey) => {
   if (!secretHandle) return process.env[envKey] || null;
@@ -29,8 +29,8 @@ async function refreshAndPersistToken({ allowSecretFallback = true, logPrefix = 
 
   const isEmulator = Boolean(
     process.env.FUNCTIONS_EMULATOR ||
-      process.env.FIRESTORE_EMULATOR_HOST ||
-      process.env.FIREBASE_FIRESTORE_EMULATOR_ADDRESS
+    process.env.FIRESTORE_EMULATOR_HOST ||
+    process.env.FIREBASE_FIRESTORE_EMULATOR_ADDRESS
   );
 
   if (isEmulator) {

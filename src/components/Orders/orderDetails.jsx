@@ -23,6 +23,7 @@ import {
   deleteObject,
 } from "firebase/storage";
 import { roundMoney, roundSize } from "../../utils/money";
+import { refreshOrderPaymentStatus as refreshOrderPaymentStatusCallable } from "../../utils/firebaseFunctions";
 import { MaxRectsPacker } from "maxrects-packer";
 import { DPI, SHEET_WIDTH_IN, SHEET_HEIGHT_IN } from "../../config/dtfConfig";
 
@@ -869,59 +870,7 @@ export default function OrderDetails({
   };
 
   const callRefreshOrderPaymentStatus = useCallback(async (orderIds) => {
-    if (!Array.isArray(orderIds) || orderIds.length === 0) {
-      return { results: [] };
-    }
-
-    const baseUrl = process.env.REACT_APP_FUNCTIONS_BASE_URL;
-    if (!baseUrl) {
-      throw new Error(
-        "REACT_APP_FUNCTIONS_BASE_URL is not defined; cannot call refreshOrderPaymentStatus URL."
-      );
-    }
-
-    const authInstance = getAuth();
-    const currentUser = authInstance.currentUser;
-    const token = currentUser ? await currentUser.getIdToken() : null;
-
-    const endpoint = `${baseUrl.replace(/\/$/, "")}/refreshOrderPaymentStatus`;
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify({ data: { orderIds } }),
-    });
-
-    const text = await response.text();
-    let payload = null;
-    if (text) {
-      try {
-        payload = JSON.parse(text);
-      } catch (err) {
-        console.warn(
-          "⚠️ Failed to parse refreshOrderPaymentStatus response JSON:",
-          err,
-          text
-        );
-        throw new Error(
-          `Invalid JSON from refreshOrderPaymentStatus: ${text.slice(0, 200)}`
-        );
-      }
-    }
-
-    if (!response.ok) {
-      const errorInfo = payload?.error || payload;
-      const message =
-        (typeof errorInfo?.message === "string" && errorInfo.message) ||
-        response.statusText ||
-        `HTTP ${response.status}`;
-      throw new Error(message);
-    }
-
-    const resultPayload = payload?.result ?? payload ?? {};
-    return resultPayload;
+    return refreshOrderPaymentStatusCallable(orderIds);
   }, []);
 
   if (!selectedOrder) return null;
