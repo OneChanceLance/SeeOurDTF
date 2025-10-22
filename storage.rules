@@ -1,0 +1,65 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function currentUserData() {
+      return signedIn()
+        ? firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data
+        : null;
+    }
+
+    function isStaff() {
+      let data = currentUserData();
+      return data != null && data.role == 1;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function isOwnerOrStaff(uid) {
+      return isOwner(uid) || isStaff();
+    }
+
+    function artOrderOwner(orderId) {
+      let doc = firestore.get(/databases/(default)/documents/artOrders/$(orderId));
+      return signedIn() &&
+        doc != null &&
+        doc.data != null &&
+        doc.data.customerId == request.auth.uid;
+    }
+
+    match /pictures/{userId}/{allPaths=**} {
+      allow read, write: if isOwnerOrStaff(userId);
+    }
+
+    match /orders/{userId}/{allPaths=**} {
+      allow read, write: if isOwnerOrStaff(userId);
+    }
+
+    match /profilePictures/{userId}/{allPaths=**} {
+      allow read, write: if isOwnerOrStaff(userId);
+    }
+
+    match /invoices/{userId}/{allPaths=**} {
+      allow read: if isOwnerOrStaff(userId);
+      allow write: if isStaff();
+    }
+
+    match /artServices/{orderId}/{allPaths=**} {
+      allow read, write: if isStaff() || artOrderOwner(orderId);
+    }
+
+    match /artOrders/{orderId}/{allPaths=**} {
+      allow read, write: if isStaff() || artOrderOwner(orderId);
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

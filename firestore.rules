@@ -2,8 +2,117 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function currentUserData() {
+      return signedIn()
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data
+        : null;
+    }
+
+    function isStaff() {
+      let data = currentUserData();
+      return data != null && data.role == 1;
+    }
+
+    function isSelf(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    function userSelfCreateAllowed() {
+      let data = request.resource.data;
+      let role = data.role;
+      return !data.keys().hasAny([
+          "net30Approved",
+          "stripeFee",
+          "roleOverrides",
+          "adminNotes",
+          "internalNotes"
+        ]) &&
+        (role == null || role == 2 || role == 3);
+    }
+
+    function artOrderCreateAllowed() {
+      let data = request.resource.data;
+      return signedIn() &&
+        data.customerId == request.auth.uid &&
+        (!data.keys().hasAny(["status"]) || data.status == "Pending") &&
+        !data.keys().hasAny([
+          "total",
+          "response",
+          "staffNotes",
+          "assignedTo",
+          "paymentStatus",
+          "lastNotifiedAt"
+        ]);
+    }
+
+    function artOrderCustomerUpdateAllowed() {
+      let diff = resource.data.diff(request.resource.data);
+      return signedIn() &&
+        resource.data.customerId == request.auth.uid &&
+        request.resource.data.customerId == request.auth.uid &&
+        diff.changedKeys().hasOnly(["attachments"]) &&
+        diff.createdKeys().size() == 0 &&
+        diff.deletedKeys().size() == 0 &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.status == resource.data.status;
+    }
+
+    match /users/{userId} {
+      allow read: if isSelf(userId) || isStaff();
+      allow create: if isStaff() || (isSelf(userId) && userSelfCreateAllowed());
+      allow update, delete: if isStaff();
+    }
+
+    match /orders/{orderId} {
+      allow read: if isStaff() || (signedIn() && resource.data.customerId == request.auth.uid);
+      allow create, update, delete: if isStaff();
+    }
+
+    match /artOrders/{orderId} {
+      allow read: if isStaff() || (signedIn() && resource.data.customerId == request.auth.uid);
+      allow create: if isStaff() || artOrderCreateAllowed();
+      allow update: if isStaff() || artOrderCustomerUpdateAllowed();
+      allow delete: if isStaff();
+    }
+
+    match /imageFolders/{userId} {
+      match /folders/{folderId} {
+        allow read, write: if isStaff() || (signedIn() && request.auth.uid == userId);
+      }
+      match /items/{itemId} {
+        allow read, write: if isStaff() || (signedIn() && request.auth.uid == userId);
+      }
+    }
+
+    match /changelog/{entryId} {
+      allow read: if true;
+      allow create, update, delete: if isStaff();
+    }
+
+    match /adminSettings/siteBanner {
+      allow read: if true;
+      allow write: if isStaff();
+    }
+
+    match /adminSettings/{docId} {
+      allow read, write: if isStaff();
+    }
+
+    match /stackedOrders/{stackId} {
+      allow read, write: if isStaff();
+    }
+
+    match /mail/{mailId} {
+      allow create: if isStaff();
+      allow read, update, delete: if false;
+    }
+
     match /{document=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if false;
     }
   }
 }

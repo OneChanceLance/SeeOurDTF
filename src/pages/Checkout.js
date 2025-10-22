@@ -321,7 +321,7 @@ const Checkout = () => {
 
       try {
         const baseTotal = calculatedSubtotal;
-        const feeForPr = chargeStripeFee ? roundMoney(baseTotal * 0.03) : 0;
+        const feeForPr = chargeStripeFee ? roundMoney(baseTotal * 0.029 + 0.3) : 0;
         const totalWithFee = roundMoney(baseTotal + feeForPr);
 
         const pr = stripe.paymentRequest({
@@ -576,7 +576,7 @@ const Checkout = () => {
 
       // Apply thousandths rounding to stripe fee
       const stripeFee = chargeStripeFee
-        ? roundMoney(localSubtotal * 0.03)
+        ? roundMoney(localSubtotal * 0.029 + 0.3)
         : 0;
       console.log("💳 Stripe fee included?", chargeStripeFee, "→ Stripe fee:", stripeFee);
 
@@ -684,7 +684,7 @@ const Checkout = () => {
       console.log("🔻 Subtotal:", localSubtotal);
 
       // Apply thousandths rounding to stripe fee (only if enabled)
-      const stripeFee = chargeStripeFee ? roundMoney(localSubtotal * 0.03) : 0;
+      const stripeFee = chargeStripeFee ? roundMoney(localSubtotal * 0.029 + 0.3) : 0;
       console.log("💳 Stripe fee included?", chargeStripeFee, "→ Stripe fee:", stripeFee);
 
       // Apply thousandths rounding to final total
@@ -1154,7 +1154,7 @@ const Checkout = () => {
                 Cost per Square Inch: ${roundMoney(costPerInch).toFixed(2)}
               </p>
               {chargeStripeFee && (
-                <p>Stripe Fee: ${roundMoney(calculatedSubtotal * 0.03).toFixed(2)}</p>
+                <p>Stripe Fee: ${roundMoney(calculatedSubtotal * 0.029 + 0.3).toFixed(2)}</p>
               )}
 
               <Box>
@@ -1163,7 +1163,7 @@ const Checkout = () => {
               <Typography variant="h6">
                 {(() => {
                   const subtotalDisp = calculatedSubtotal;
-                  const feeDisp = chargeStripeFee ? roundMoney(subtotalDisp * 0.03) : 0;
+                  const feeDisp = chargeStripeFee ? roundMoney(subtotalDisp * 0.029 + 0.3) : 0;
                   const totalDisp = roundMoney(subtotalDisp + feeDisp);
                   return `Total Cost: $${roundMoney(totalDisp).toFixed(2)}`;
                 })()}

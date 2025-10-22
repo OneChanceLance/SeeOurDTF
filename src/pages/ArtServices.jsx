@@ -13,7 +13,6 @@ import {
   doc,
   setDoc,
   updateDoc,
-  getDocs,
   collection,
   getDoc,
   Timestamp,
@@ -98,8 +97,9 @@ export default function ArtServices() {
     let id = "";
     while (exists) {
       id = Math.floor(10000000 + Math.random() * 90000000).toString();
-      const snapshot = await getDocs(collection(db, "artOrders"));
-      exists = snapshot.docs.some((doc) => doc.id === id);
+      const docRef = doc(db, "artOrders", id);
+      const snapshot = await getDoc(docRef);
+      exists = snapshot.exists();
     }
     return id;
   };
