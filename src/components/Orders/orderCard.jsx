@@ -62,20 +62,30 @@ export default function OrderCard({
   };
 
   // Derivations
-  const idShort = order?.id
-    ? `#${String(order.id).slice(0, 4)}${String(order.id).slice(-2)}`
+  const idRaw = order?.id != null ? String(order.id) : "";
+  const idShort = idRaw
+    ? idRaw.length > 6
+      ? `#${idRaw.slice(0, 4)}…${idRaw.slice(-2)}`
+      : `#${idRaw}`
     : "—";
   const dateLabel = fmtDate(order?.createdAt);
   const customerName = order?.customerName || "Customer";
-  const total = order?.total ?? order?.amount ?? order?.price ?? 0;
+  const total =
+    order?.total ?? order?.amount ?? order?.order_total ?? order?.price;
   const paid = order?.amountPaid ?? 0;
   const normalize = (value) =>
-    typeof value === "string" ? value.toLowerCase().replace(/[\s_-]+/g, "") : "";
+    typeof value === "string"
+      ? value.toLowerCase().replace(/[\s_-]+/g, "")
+      : "";
   const paymentStatusKey = normalize(order?.paymentStatus);
   let paymentLabel;
   let paymentKey;
 
-  if (paymentStatusKey === "paid") {
+  if (
+    paymentStatusKey === "paid" ||
+    order?.paymentStatus === true ||
+    paymentStatusKey === "true"
+  ) {
     paymentLabel = "Paid";
     paymentKey = "paid";
   } else if (paymentStatusKey === "sent") {

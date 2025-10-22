@@ -8,6 +8,7 @@ import { db } from "../firebase";
 import OrderCard from "../components/Orders/orderCard"; // adjust path as needed
 import OrderDetails from "../components/Orders/orderDetails";
 import "./ordersPanel.scss";
+import { extractInvoiceIdFromInput } from "../utils/invoice";
 
 const STATUS_OPTIONS = [
   { value: "pending", label: "Pending" },
@@ -34,6 +35,8 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder, onVisible
   const [statusFilters, setStatusFilters] = useState([]);
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const statusMenuRef = useRef(null);
+  const [bulkMenuOpen, setBulkMenuOpen] = useState(false);
+  const bulkMenuRef = useRef(null);
 
   const normalizeStatus = (value) => {
     if (!value) return '';
@@ -541,6 +544,7 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder, onVisible
   }, [getFilteredOrders, currentPage, onVisibleOrdersChange]);
 
   const handleDeleteSelected = async () => {
+    setBulkMenuOpen(false);
     const ids = Array.from(selectedOrders);
     if (!ids.length) {
       alert('No orders selected.');
@@ -559,6 +563,62 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder, onVisible
     }
   };
 
+  const handleSetInvoiceIdBulk = async () => {
+    const ids = Array.from(selectedOrders);
+    if (!ids.length) {
+      alert('No orders selected.');
+      setBulkMenuOpen(false);
+      return;
+    }
+
+    const input = window.prompt(
+      `Enter the FreshBooks invoice URL or ID to apply to ${ids.length} order${ids.length > 1 ? 's' : ''}:`
+    );
+    if (input === null) {
+      return;
+    }
+
+    const invoiceId = extractInvoiceIdFromInput(input);
+    if (!invoiceId) {
+      alert('Could not determine a valid invoice ID from that input.');
+      return;
+    }
+
+    try {
+      await Promise.all(
+        ids.map((id) =>
+          updateDoc(doc(db, 'orders', id), {
+            invoiceId,
+            'invoice.invoiceId': invoiceId,
+          })
+        )
+      );
+      setBulkMenuOpen(false);
+      alert(`Invoice ID set to ${invoiceId} for ${ids.length} order${ids.length > 1 ? 's' : ''}.`);
+      await fetchOrders?.();
+    } catch (err) {
+      console.error('Failed to update invoice IDs:', err);
+      alert('Failed to update some orders. Check console for details.');
+    }
+  };
+
+  useEffect(() => {
+    if (!bulkMenuOpen) return;
+    const onClick = (e) => {
+      if (bulkMenuRef.current && !bulkMenuRef.current.contains(e.target)) {
+        setBulkMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onClick);
+    return () => document.removeEventListener('mousedown', onClick);
+  }, [bulkMenuOpen]);
+
+  useEffect(() => {
+    if (!selectedOrders.size) {
+      setBulkMenuOpen(false);
+    }
+  }, [selectedOrders]);
+
   return (
     <div className="op-page">
       <div className="op-shell">
@@ -566,9 +626,31 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder, onVisible
           <h1>Orders</h1>
           <div className="op-header__right">
             <button className="op-btn">Export</button>
-            <button className="op-btn" onClick={handleDeleteSelected} disabled={selectedOrders.size === 0}>
-              More actions{selectedOrders.size ? ` • Delete (${selectedOrders.size})` : ''}
-            </button>
+            <div className="od-menu" ref={bulkMenuRef}>
+              <button
+                className="op-btn"
+                onClick={() => setBulkMenuOpen((prev) => !prev)}
+                disabled={selectedOrders.size === 0}
+              >
+                More actions ▾{selectedOrders.size ? ` (${selectedOrders.size})` : ''}
+              </button>
+              {bulkMenuOpen && (
+                <div className="od-menu__list">
+                  <button
+                    className="od-menu__item"
+                    onClick={handleSetInvoiceIdBulk}
+                  >
+                    Set invoice ID
+                  </button>
+                  <button
+                    className="od-menu__item"
+                    onClick={handleDeleteSelected}
+                  >
+                    Delete selected
+                  </button>
+                </div>
+              )}
+            </div>
             <button className="op-btn op-btn--primary">Create order</button>
           </div>
         </header>
