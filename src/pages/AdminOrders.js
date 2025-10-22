@@ -10,7 +10,6 @@ import CompaniesPanel from "./CompaniesPanel";
 import InvoicesPanel from "./InvoicesPanel";
 import DeveloperPanel from "./DeveloperPanel";
 import "./AdminOrders.scss";
-
 import { IoChevronDown, IoChevronForward, IoHammer, IoHammerOutline } from "react-icons/io5";
 import {
   HiOutlineHome,
@@ -24,6 +23,10 @@ import {
   HiMiniBuildingOffice2,
   HiMiniDocumentText,
 } from "react-icons/hi2";
+import ShirtlabPanel from "./shirtlabPanel";
+
+export { getSupabaseClient, fetchSupabaseTable } from "../utils/supabaseClient";
+
 // thinner, rounded strokes
 const IconDashboard = ({ active }) => (
   <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
@@ -1129,7 +1132,8 @@ export default function OrdersPage() {
 
               <option value="admin">Dashboard</option>
               <optgroup label="Orders">
-                <option value="orders">Direct-To-Film {newOrderCount > 0 ? `(${newOrderCount} new)` : ''}</option>
+                <option value="orders">Direct-To-Film{newOrderCount > 0 ? `(${newOrderCount} new)` : ''}</option>
+                <option value="shirtlab">Direct-To-Garment{newOrderCount > 0 ? `(${newOrderCount} new)` : ''}</option>
                 <option value="artOrders">Art {newArtOrderCount > 0 ? `(${newArtOrderCount} new)` : ''}</option>
               </optgroup>
               <optgroup label="Customers">
@@ -1155,28 +1159,28 @@ export default function OrdersPage() {
             {/* Accordion Orders Button */}
             <div className="nav-accordion">
               <button
-                className={`nav-item ${['orders', 'artOrders'].includes(selectedPage) ? 'active' : ''}`}
+                className={`nav-item ${['orders', 'shirtlab', 'artOrders'].includes(selectedPage) ? 'active' : ''}`}
                 onClick={() => setSelectedPage(selectedPage === 'orders' || selectedPage === 'artOrders' ? '' : 'orders')}
-                aria-expanded={['orders', 'artOrders'].includes(selectedPage)}
+                aria-expanded={['orders', 'shirtlab', 'artOrders'].includes(selectedPage)}
                 style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
               >
                 <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span className="nav-icon">
-                    {['orders', 'artOrders'].includes(selectedPage)
+                    {['orders', 'shirtlab', 'artOrders'].includes(selectedPage)
                       ? <HiMiniShoppingBag />
                       : <HiOutlineShoppingBag />}
                   </span>
                   <span>Orders</span>
                 </span>
                 <span style={{ marginLeft: 8 }}>
-                  {['orders', 'artOrders'].includes(selectedPage) ? (
+                  {['orders', 'shirtlab', 'artOrders'].includes(selectedPage) ? (
                     <IoChevronDown />
                   ) : (
                     <IoChevronForward />
                   )}
                 </span>
               </button>
-              {['orders', 'artOrders'].includes(selectedPage) && (
+              {['orders', 'shirtlab', 'artOrders'].includes(selectedPage) && (
                 <div className="nav-sublist">
                   <button
                     className={`nav-subitem ${selectedPage === 'orders' ? 'active' : ''}`}
@@ -1188,10 +1192,19 @@ export default function OrdersPage() {
                     )}
                   </button>
                   <button
+                    className={`nav-subitem ${selectedPage === 'shirtlab' ? 'active' : ''}`}
+                    onClick={() => { setSelectedPage('shirtlab'); setupOrdersPolling(); setResetSelectedOrder(true); }}
+                  >
+                    Custom Apparel
+                    {newOrderCount > 0 && (
+                      <span className="badge">{newOrderCount}</span>
+                    )}
+                  </button>
+                  <button
                     className={`nav-subitem ${selectedPage === 'artOrders' ? 'active' : ''}`}
                     onClick={() => setSelectedPage('artOrders')}
                   >
-                    Art
+                    Art Services
                     {newArtOrderCount > 0 && (
                       <span className="badge">{newArtOrderCount}</span>
                     )}
@@ -1273,6 +1286,7 @@ export default function OrdersPage() {
             />
           )}
           {selectedPage === 'artOrders' && <ImagesPanel />}
+          {selectedPage === 'shirtlab' && <ShirtlabPanel />}
           {selectedPage === 'users' && <UsersPanel />}
           {selectedPage === 'clients' && <UsersPanel />}
           {selectedPage === 'companies' && <CompaniesPanel />}

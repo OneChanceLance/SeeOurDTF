@@ -23,6 +23,7 @@ import {
   deleteObject,
 } from "firebase/storage";
 import { roundMoney, roundSize } from "../../utils/money";
+import { extractInvoiceIdFromInput } from "../../utils/invoice";
 import { refreshOrderPaymentStatus as refreshOrderPaymentStatusCallable } from "../../utils/firebaseFunctions";
 import { MaxRectsPacker } from "maxrects-packer";
 import { DPI, SHEET_WIDTH_IN, SHEET_HEIGHT_IN } from "../../config/dtfConfig";
@@ -910,6 +911,40 @@ export default function OrderDetails({
     setMenuOpen(false);
   };
 
+  const handleChangeInvoiceId = async () => {
+    const current =
+      selectedOrder?.invoice?.invoiceId || selectedOrder?.invoiceId || "";
+    const input = window.prompt(
+      "Enter the FreshBooks invoice URL or ID for this order:",
+      current
+    );
+    if (input === null) return;
+
+    const invoiceId = extractInvoiceIdFromInput(input);
+    if (!invoiceId) {
+      alert("Could not determine a valid invoice ID from that input.");
+      return;
+    }
+    if (invoiceId === current) {
+      setMenuOpen(false);
+      return;
+    }
+
+    try {
+      const orderRef = doc(db, "orders", selectedOrder.id);
+      const updates = {
+        invoiceId,
+      };
+      updates["invoice.invoiceId"] = invoiceId;
+      await updateDoc(orderRef, updates);
+      alert(`Invoice ID updated to ${invoiceId}.`);
+      setMenuOpen(false);
+    } catch (err) {
+      console.error("❌ Failed to update invoice ID:", err);
+      alert("Failed to update invoice ID. Check the console for details.");
+    }
+  };
+
   const markOrderAsPaid = async () => {
     try {
       const oid = selectedOrder?.id;
@@ -1161,6 +1196,9 @@ export default function OrderDetails({
               <div className="od-menu__list">
                 <button className="od-menu__item" onClick={viewInvoice}>
                   View invoice
+                </button>
+                <button className="od-menu__item" onClick={handleChangeInvoiceId}>
+                  Set invoice ID
                 </button>
                 <button
                   className="od-menu__item"
