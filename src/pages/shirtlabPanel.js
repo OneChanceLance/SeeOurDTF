@@ -1,12 +1,34 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import "./ordersPanel.scss";
-import { fetchSupabaseTable, getSupabaseClient } from "../utils/supabaseClient";
 import OrderCard from "../components/Orders/orderCard";
 import ShirtlabDetails from "../components/Orders/shirtlabOrderDetails";
+import { initializeApp, getApps, getApp } from "firebase/app";
+import {
+  getFirestore,
+  collection,
+  getDocs,
+  query,
+  orderBy,
+  doc,
+  updateDoc,
+} from "firebase/firestore";
 
-const SHIRTLAB_TABLE =
-  process.env.REACT_APP_SUPABASE_SHIRTLAB_TABLE || "orders";
+const SHIRTLAB_COLLECTION = "shirtLabOrders";
 const PAGE_SIZE = 20;
+
+const firebaseConfig = {
+  apiKey: process.env.REACT_APP_FIREBASE_API_KEY,
+  authDomain: process.env.REACT_APP_FIREBASE_AUTH_DOMAIN,
+  projectId: process.env.REACT_APP_FIREBASE_PROJECT_ID,
+};
+
+let firebaseApp;
+try {
+  firebaseApp = getApps().length ? getApp() : initializeApp(firebaseConfig);
+} catch (e) {
+  console.error("[shirtlabPanel] Failed to init Firebase app", e);
+}
+const db = firebaseApp ? getFirestore(firebaseApp) : null;
 
 const formatDateTime = (value) => {
   if (!value) return "—";
@@ -64,7 +86,13 @@ const normalizeCollection = (value) => {
 
 
 const mapSupabaseOrder = (row) => {
-  const createdAt = row?.created_at ? new Date(row.created_at) : null;
+  const createdRaw = row?.created_at ?? null;
+  const createdAt =
+    createdRaw && typeof createdRaw === "object" && typeof createdRaw.toDate === "function"
+      ? createdRaw.toDate()
+      : createdRaw
+        ? new Date(createdRaw)
+        : null;
   const firstName = row?.first_name ? String(row.first_name).trim() : "";
   const lastName = row?.last_name ? String(row.last_name).trim() : "";
   const company = row?.company ? String(row.company).trim() : "";
@@ -140,9 +168,19 @@ export default function ShirtlabPanel() {
       }
       setError(null);
       try {
-        const data = await fetchSupabaseTable(SHIRTLAB_TABLE, {
-          order: { column: "created_at", ascending: false },
-        });
+        if (!db) {
+          throw new Error("Firebase is not configured for ShirtLab orders.");
+        }
+
+        const qRef = query(
+          collection(db, SHIRTLAB_COLLECTION),
+          orderBy("created_at", "desc")
+        );
+        const snapshot = await getDocs(qRef);
+        const data = snapshot.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...docSnap.data(),
+        }));
         const mapped = data.map(mapSupabaseOrder);
         setOrders(mapped);
         setOrderStatusUpdates(() => {
@@ -248,24 +286,18 @@ export default function ShirtlabPanel() {
           : prev
       );
 
-      const client = getSupabaseClient();
-      if (!client) {
-        console.warn("Supabase client is not configured; skipping remote status update.");
+      if (!db) {
+        console.warn("Firebase is not configured; skipping remote status update.");
         return;
       }
 
       try {
-        const { error: updateError } = await client
-          .from(SHIRTLAB_TABLE)
-          .update({ status: trimmedStatus })
-          .eq("id", orderId);
-
-        if (updateError) {
-          throw updateError;
-        }
-        console.log(`✅ Supabase order ${orderId} status updated to ${trimmedStatus}.`);
-      } catch (supabaseError) {
-        console.error(`❌ Failed to update Supabase order ${orderId} status:`, supabaseError);
+        await updateDoc(doc(db, SHIRTLAB_COLLECTION, orderId), {
+          status: trimmedStatus,
+        });
+        console.log(`✅ Firebase order ${orderId} status updated to ${trimmedStatus}.`);
+      } catch (firebaseError) {
+        console.error(`❌ Failed to update Firebase order ${orderId} status:`, firebaseError);
         setOrderStatusUpdates((prev) => ({
           ...prev,
           [orderId]: previousStatus,
@@ -498,7 +530,7 @@ export default function ShirtlabPanel() {
             marginBottom: "16px",
           }}
         >
-          Failed to load Supabase orders: {error.message || "Unknown error"}
+          Failed to load ShirtLab orders: {error.message || "Unknown error"}
         </div>
       )}
 

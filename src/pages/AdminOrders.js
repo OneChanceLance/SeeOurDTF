@@ -996,27 +996,29 @@ export default function OrdersPage() {
     return () => unsubscribe();
   }, []);
 
-  useEffect(() => {
-    const fetchArtOrders = async () => {
-      try {
-        const snapshot = await getDocs(query(collection(db, "artOrders"), orderBy("createdAt", "desc")));
-        const ordersData = snapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data(),
-        }));
-        const lastVisit = parseInt(localStorage.getItem("lastVisitedArtOrdersPage") || "0", 10);
-        const newOrders = ordersData.filter(order => {
-          const createdAt = order.createdAt?.toMillis?.();
-          return createdAt && createdAt > lastVisit;
-        });
-        setNewArtOrderCount(newOrders.length);
-      } catch (error) {
-        console.error("❌ Failed to fetch art orders:", error);
-      }
-    };
-
-    fetchArtOrders();
+  const fetchArtOrderCount = useCallback(async () => {
+    try {
+      const snapshot = await getDocs(query(collection(db, "artOrders"), orderBy("createdAt", "desc")));
+      const ordersData = snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data(),
+      }));
+      const lastVisit = parseInt(localStorage.getItem("lastVisitedArtOrdersPage") || "0", 10);
+      const newOrders = ordersData.filter(order => {
+        const createdAt = order.createdAt?.toMillis?.();
+        return createdAt && createdAt > lastVisit;
+      });
+      setNewArtOrderCount(newOrders.length);
+    } catch (error) {
+      console.error("❌ Failed to fetch art orders:", error);
+    }
   }, []);
+
+  useEffect(() => {
+    if (selectedPage === 'admin') {
+      fetchArtOrderCount();
+    }
+  }, [selectedPage, fetchArtOrderCount]);
 
   useEffect(() => {
     const fetchUsers = async () => {

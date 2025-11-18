@@ -32,6 +32,15 @@ import { changeDpiDataUrl } from "changedpi";
 
 // --- helpers for Firebase Storage URLs/paths ---
 const isHttpUrl = (u) => /^https?:\/\//i.test(String(u || ""));
+const isAllowedImageSrc = (u) => {
+  const s = String(u || "").trim();
+  return /^data:image\//i.test(s) || /^https?:\/\//i.test(s);
+};
+const safeImageUrl = (u) => (isAllowedImageSrc(u) ? String(u) : "");
+const isAllowedDownloadSrc = (u) => {
+  const s = String(u || "").trim();
+  return /^data:/i.test(s) || /^https?:\/\//i.test(s);
+};
 const extractStoragePath = (downloadUrl) => {
   try {
     const s = String(downloadUrl);
@@ -377,17 +386,37 @@ const collectConceptCanvasEntries = (...payloads) => {
       });
     };
 
-    const explicitViews = {
-      front: concept.front_design_url,
-      back: concept.back_design_url,
-      left: concept.left_design_url,
-      right: concept.right_design_url,
-      hood: concept.hood_design_url,
-      sleeve: concept.sleeve_design_url,
-    };
-    Object.entries(explicitViews).forEach(([key, value]) =>
-      pushImage(key, value)
-    );
+    // Prefer with-shirt previews (front first, then back)
+    const frontWithShirt = concept.front_design_with_shirt_url;
+    const backWithShirt = concept.back_design_with_shirt_url;
+
+    if (frontWithShirt || backWithShirt) {
+      // Show front/back with-shirt previews first
+      if (frontWithShirt) pushImage("front", frontWithShirt);
+      if (backWithShirt) pushImage("back", backWithShirt);
+
+      // Then include other design views (left/right/hood/sleeve) if present
+      const extraViews = {
+        left: concept.left_design_url,
+        right: concept.right_design_url,
+        hood: concept.hood_design_url,
+        sleeve: concept.sleeve_design_url,
+      };
+      Object.entries(extraViews).forEach(([key, value]) => pushImage(key, value));
+    } else {
+      // Fallback to prior explicit views if with-shirt images are missing
+      const explicitViews = {
+        front: concept.front_design_url,
+        back: concept.back_design_url,
+        left: concept.left_design_url,
+        right: concept.right_design_url,
+        hood: concept.hood_design_url,
+        sleeve: concept.sleeve_design_url,
+      };
+      Object.entries(explicitViews).forEach(([key, value]) =>
+        pushImage(key, value)
+      );
+    }
 
     Object.entries(concept).forEach(([key, value]) => {
       if (typeof value !== "string") return;
@@ -414,6 +443,13 @@ const collectConceptCanvasEntries = (...payloads) => {
     const viewLabel = images[0]?.view || "Preview";
     const displayName = productTitle();
 
+    // Gather without-shirt download URLs (front/back) if present
+    const downloads = [];
+    const frontNoShirt = concept.front_design_without_shirt_url || concept.front_design_url;
+    const backNoShirt = concept.back_design_without_shirt_url || concept.back_design_url;
+    if (frontNoShirt) downloads.push({ url: String(frontNoShirt), label: "Front" });
+    if (backNoShirt) downloads.push({ url: String(backNoShirt), label: "Back" });
+
     return {
       url: primaryUrl,
       images,
@@ -425,6 +461,7 @@ const collectConceptCanvasEntries = (...payloads) => {
       price: price,
       size: sizeLabel,
       shirtName,
+      designDownloads: downloads,
     };
   };
 
@@ -1187,6 +1224,7 @@ export default function ShirtlabDetails({
 
   useEffect(() => {
     if (!canvasEntries.length) return;
+    let alive = true;
     const loadSizes = async () => {
       const sizes = await Promise.all(
         canvasEntries.map(
@@ -1199,16 +1237,20 @@ export default function ShirtlabDetails({
                   heightIn: roundSize(img.height / 300).toFixed(2),
                 });
               img.onerror = () => resolve({ widthIn: "N/A", heightIn: "N/A" });
-              img.src =
+              img.src = safeImageUrl(
                 (Array.isArray(entry?.images) && entry.images[0]?.url) ||
-                entry.url ||
-                "";
+                  entry.url ||
+                  ""
+              );
             })
         )
       );
-      setImageSizes(sizes);
+      if (alive) setImageSizes(sizes);
     };
     loadSizes();
+    return () => {
+      alive = false;
+    };
   }, [canvasEntries]);
 
   useEffect(() => {
@@ -1216,6 +1258,7 @@ export default function ShirtlabDetails({
       setPictureSizes([]);
       return;
     }
+    let alive = true;
     const loadPicSizes = async () => {
       const sizes = await Promise.all(
         localDesigns.map(
@@ -1228,13 +1271,16 @@ export default function ShirtlabDetails({
                   heightIn: roundSize(pic.height / 300).toFixed(2),
                 });
               pic.onerror = () => resolve({ widthIn: "N/A", heightIn: "N/A" });
-              pic.src = src.file;
+              pic.src = safeImageUrl(src?.file || src?.url || src?.source || "");
             })
         )
       );
-      setPictureSizes(sizes);
+      if (alive) setPictureSizes(sizes);
     };
     loadPicSizes();
+    return () => {
+      alive = false;
+    };
   }, [localDesigns]);
 
   // ---------- Attach Picture (Modify Order) ----------
@@ -1615,12 +1661,18 @@ export default function ShirtlabDetails({
   const downloadFile = async (src, filename = "download.png") => {
     try {
       if (!src) return;
+      if (!isAllowedDownloadSrc(src)) {
+        console.warn("Blocked download for unsafe URL:", src);
+        alert("Blocked an unsafe download URL.");
+        return;
+      }
       // If it's a data URL, skip fetch and use it directly
       if (typeof src === "string" && src.startsWith("data:")) {
         const a = document.createElement("a");
         a.href = src;
         a.download = filename;
-        a.rel = "noopener";
+        a.rel = "noopener noreferrer";
+        a.target = "_blank";
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -1628,14 +1680,14 @@ export default function ShirtlabDetails({
       }
 
       // Otherwise fetch as a blob (works with Firebase download URLs)
-      const res = await fetch(src, { mode: "cors" });
+      const res = await fetch(src, { mode: "cors", referrerPolicy: "no-referrer" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
       const blobUrl = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = blobUrl;
       a.download = filename;
-      a.rel = "noopener";
+      a.rel = "noopener noreferrer";
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1822,15 +1874,16 @@ export default function ShirtlabDetails({
                 const color = entry?.color;
                 const price = entry?.price;
                 const title = entry?.name || `Canvas ${i + 1}`;
+                const stableKey = entry?.cartItemId || entry?.url || `entry-${i}`;
                 return (
-                  <div key={i} className="od-thumb">
+                  <div key={stableKey} className="od-thumb">
                     <div
                       className="od-thumb__images"
                       style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
                     >
                       {images.map((imgEntry, imgIndex) => (
                         <button
-                          key={imgEntry.url || imgIndex}
+                          key={`${stableKey}-${imgEntry.view || imgIndex}-${imgEntry.url || "u"}`}
                           type="button"
                           onClick={() => setEnlargedImage(imgEntry.url)}
                           style={{
@@ -1842,8 +1895,10 @@ export default function ShirtlabDetails({
                           }}
                         >
                           <img
-                            src={imgEntry.url}
+                            src={safeImageUrl(imgEntry.url)}
                             alt={`${title} ${imgEntry.view || ""}`.trim()}
+                            loading="lazy"
+                            decoding="async"
                             style={{
                               maxWidth: images.length > 1 ? 140 : 160,
                               maxHeight: 140,
@@ -1882,12 +1937,31 @@ export default function ShirtlabDetails({
                     <div className="od-thumb__actions">
                       <button
                         className="op-btn"
-                        disabled={!src}
-                        onClick={() =>
-                          src && downloadFile(src, `sheet_${i + 1}.png`)
-                        }
+                        disabled={!(
+                          (Array.isArray(entry?.designDownloads) && entry.designDownloads.length) ||
+                          !!src
+                        )}
+                        onClick={() => {
+                          const downloads = Array.isArray(entry?.designDownloads)
+                            ? entry.designDownloads
+                            : [];
+                          if (!downloads.length) {
+                            // Fallback to primary src
+                            if (src) downloadFile(src, `sheet_${i + 1}.png`);
+                            return;
+                          }
+                          downloads.forEach((d, idx) => {
+                            const label = (d?.label || `part-${idx + 1}`).toLowerCase();
+                            const safeTitle = String(title || `design-${i + 1}`)
+                              .trim()
+                              .replace(/\s+/g, "_")
+                              .toLowerCase();
+                            const filename = `${safeTitle}_${label}.png`;
+                            downloadFile(d.url, filename);
+                          });
+                        }}
                       >
-                        Download
+                        Download design
                       </button>
                     </div>
                   </div>
@@ -1898,11 +1972,14 @@ export default function ShirtlabDetails({
               {(localDesigns || []).map((pic, i) => {
                 const src = pic?.file;
                 const fallbackSize = pictureSizes[i];
+                const picKey = pic?.file || pic?.name || `picture-${i}`;
                 return (
-                  <div key={i} className="od-thumb">
+                  <div key={picKey} className="od-thumb">
                     <img
-                      src={src}
+                      src={safeImageUrl(src)}
                       alt={`${pic.name} ${i + 1}`}
+                      loading="lazy"
+                      decoding="async"
                       style={{ cursor: src ? "zoom-in" : "default" }}
                       onClick={() => src && setEnlargedImage(src)}
                     />
@@ -2328,7 +2405,7 @@ export default function ShirtlabDetails({
               Close ✕
             </button>
             <img
-              src={enlargedImage}
+              src={safeImageUrl(enlargedImage)}
               alt="Preview"
               style={{
                 display: "block",

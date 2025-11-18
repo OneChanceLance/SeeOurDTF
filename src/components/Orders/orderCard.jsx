@@ -61,6 +61,27 @@ export default function OrderCard({
         : "—";
   };
 
+  const parseQuantity = (value) => {
+    const num = Number(value);
+    if (!Number.isFinite(num) || num <= 0) return null;
+    return Math.max(1, Math.round(num));
+  };
+
+  const getEntryQuantity = (entry) => {
+    if (!entry || typeof entry !== "object") return 1;
+    const candidates = [entry.quantity, entry.count, entry.qty];
+    for (const candidate of candidates) {
+      const parsed = parseQuantity(candidate);
+      if (parsed != null) return parsed;
+    }
+    return 1;
+  };
+
+  const sumQuantities = (list) => {
+    if (!Array.isArray(list) || !list.length) return null;
+    return list.reduce((total, entry) => total + getEntryQuantity(entry), 0);
+  };
+
   // Derivations
   const idRaw = order?.id != null ? String(order.id) : "";
   const idShort = idRaw
@@ -108,13 +129,11 @@ export default function OrderCard({
     paymentLabel = paymentSuccess ? "Paid" : "Unpaid";
     paymentKey = paymentSuccess ? "paid" : "unpaid";
   }
-  const itemsCount = Array.isArray(order?.items)
-    ? order.items.length
-    : Array.isArray(order?.images)
-      ? order.images.length
-      : Array.isArray(order?.pictures)
-        ? order.pictures.length
-        : 0;
+  const itemsCount =
+    sumQuantities(order?.pictures) ??
+    sumQuantities(order?.items) ??
+    sumQuantities(order?.images) ??
+    0;
   const itemsLabel = `${itemsCount}`;
 
   // Status mapping → colored pill

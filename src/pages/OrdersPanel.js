@@ -86,11 +86,34 @@ function OrdersPanel({ orders, users, fetchOrders, resetSelectedOrder, onVisible
     return Number.isFinite(fallback) ? fallback : 0;
   };
 
+  const parseQuantity = (value) => {
+    const num = Number(value);
+    if (!Number.isFinite(num) || num <= 0) return null;
+    return Math.max(1, Math.round(num));
+  };
+
+  const getEntryQuantity = (entry) => {
+    if (!entry || typeof entry !== 'object') return 1;
+    const candidates = [entry.quantity, entry.count, entry.qty];
+    for (const candidate of candidates) {
+      const parsed = parseQuantity(candidate);
+      if (parsed != null) return parsed;
+    }
+    return 1;
+  };
+
+  const sumQuantities = (list) => {
+    if (!Array.isArray(list) || !list.length) return null;
+    return list.reduce((total, entry) => total + getEntryQuantity(entry), 0);
+  };
+
   const getItemsCount = (order) => {
-    if (Array.isArray(order?.items)) return order.items.length;
-    if (Array.isArray(order?.images)) return order.images.length;
-    if (Array.isArray(order?.pictures)) return order.pictures.length;
-    return 0;
+    const picturesTotal = sumQuantities(order?.pictures);
+    if (picturesTotal != null) return picturesTotal;
+    const itemsTotal = sumQuantities(order?.items);
+    if (itemsTotal != null) return itemsTotal;
+    const imagesTotal = sumQuantities(order?.images);
+    return imagesTotal != null ? imagesTotal : 0;
   };
 
   const getPaymentState = (order) => {

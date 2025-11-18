@@ -13,7 +13,7 @@ const envBool = (value, fallback = false) => {
 };
 
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
-const STRIPE_TEST_SECRET = process.env.STRIPE_TEST_SECRET || "sk_test_21SkYlIyCI29Zyos0d5rykuz";
+const STRIPE_TEST_SECRET = process.env.STRIPE_TEST_SECRET;
 const allowTestModeWithoutAuth = envBool(
   process.env.ALLOW_STRIPE_TEST_MODE,
   !!(process.env.FUNCTIONS_EMULATOR || process.env.NODE_ENV !== 'production')
@@ -40,13 +40,13 @@ const resolveStripeSecret = (testMode = false) => {
 
 exports.createPaymentIntent = onRequest({ secrets: [STRIPE_SECRET_KEY] }, async (req, res) => {
   try {
-     res.set('Access-Control-Allow-Origin', '*');
-  res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Stripe-Test-Mode');
+    res.set('Access-Control-Allow-Origin', '*');
+    res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Stripe-Test-Mode');
 
-  if (req.method === 'OPTIONS') {
-    return res.status(204).send('');
-  }
+    if (req.method === 'OPTIONS') {
+      return res.status(204).send('');
+    }
     const testMode = isTestModeRequest(req);
     const stripeInstance = stripe(resolveStripeSecret(testMode));
 

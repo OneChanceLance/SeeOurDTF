@@ -7,6 +7,9 @@ exports.grantAdminClaimIfEligible = require('./grantAdminClaimIfEligible').grant
 exports.refreshTokenScheduled = require('./refreshToken').refreshTokenScheduled
 exports.getOutstandingBalance = require("./utils/freshbooksHandler").getOutstandingBalance;
 exports.convertPngDpi = require('./convertPngDpi').convertPngDpi;
+exports.createOrderWithUploads = require('./createOrderWithUploads').createOrderWithUploads;
+;
+
 
 const functions = require("firebase-functions");
 const { createAndSendInvoice, getConsolidatedInvoicePdfUrl, getFreshBooksInvoiceDetails } = require("./utils/invoiceCreation");
@@ -648,8 +651,7 @@ exports.refreshOrderPaymentStatus = onCall(
               invoiceDetails?.balance_due ??
               null;
             console.log(
-              `📄 FreshBooks invoice ${invoiceId} -> remoteStatus=${remoteStatus || 'unknown'}${
-                statusIdForLog !== null ? ` (id=${statusIdForLog})` : ''
+              `📄 FreshBooks invoice ${invoiceId} -> remoteStatus=${remoteStatus || 'unknown'}${statusIdForLog !== null ? ` (id=${statusIdForLog})` : ''
               }, balance=${balance ?? 'unknown'}, derived=${nextStatus}`
             );
           } catch (err) {
