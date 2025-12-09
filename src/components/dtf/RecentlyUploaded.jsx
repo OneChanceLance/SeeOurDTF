@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState, useCallback } from "react";
 import { roundSize } from "../../utils/money";
 import { auth } from "../../firebase";
 import { db } from "../../firebase";
+import { DPI } from "../../config/dtfConfig";
 import {
   getStorage,
   ref,
@@ -139,12 +140,16 @@ export default function RecentUploadsDialog({ open, onClose, onSelect }) {
               : meta?.timeCreated
                 ? Date.parse(meta.timeCreated)
                 : 0;
+            const customWidthIn = meta?.customMetadata?.widthIn;
+            const customHeightIn = meta?.customMetadata?.heightIn;
             return {
               name: it.name,
               url,
               urlNorm: normUrl(url),
               path: it.fullPath, // stable key
               lastMs, // storage last modified (ms since epoch)
+              widthIn: customWidthIn,
+              heightIn: customHeightIn,
             };
           })
         );
@@ -380,8 +385,23 @@ export default function RecentUploadsDialog({ open, onClose, onSelect }) {
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => {
-      const widthIn = roundSize(img.width / 100);
-      const heightIn = roundSize(img.height / 100);
+      // Prefer stored physical dimensions (if present), otherwise derive from pixels
+      const metaW = file?.widthIn != null ? Number(file.widthIn) : null;
+      const metaH = file?.heightIn != null ? Number(file.heightIn) : null;
+      const hasMetaDims =
+        metaW != null &&
+        !Number.isNaN(metaW) &&
+        metaW > 0 &&
+        metaH != null &&
+        !Number.isNaN(metaH) &&
+        metaH > 0;
+
+      const widthIn = hasMetaDims
+        ? roundSize(metaW)
+        : roundSize(img.width / DPI);
+      const heightIn = hasMetaDims
+        ? roundSize(metaH)
+        : roundSize(img.height / DPI);
       onSelect &&
         onSelect({
           src: file.url,
