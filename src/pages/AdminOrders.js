@@ -392,6 +392,16 @@ function DashboardHome() {
     return Number.isFinite(num) ? num : 0;
   };
   const getItemCount = (o) => Array.isArray(o?.items) ? o.items.length : Array.isArray(o?.images) ? o.images.length : 0;
+  const getPictureQuantityCount = (o) => {
+    const sumQuantities = (arr) =>
+      arr.reduce((acc, entry) => {
+        const qty = Number(entry?.quantity);
+        return acc + (Number.isFinite(qty) && qty > 0 ? qty : 1);
+      }, 0);
+    if (Array.isArray(o?.images)) return sumQuantities(o.images);
+    if (Array.isArray(o?.items)) return sumQuantities(o.items);
+    return 0;
+  };
   const isCompleted = (o) => String(o?.status || '').toLowerCase() === 'completed';
   const isReturn = (o) => {
     const s = String(o?.status || '').toLowerCase();
@@ -508,7 +518,7 @@ function DashboardHome() {
       const avgDay7Rev = avg(dailyRev.slice(-7));
 
       // items
-      const dailyItems = buildDailySeriesSum(filtered, 30, getItemCount);
+      const dailyItems = buildDailySeriesSum(filtered, 30, getPictureQuantityCount);
       const items7 = sum(dailyItems.slice(-7));
       const itemsPrev7 = sum(dailyItems.slice(-14, -7));
       const itemsDeltaPct = pct(items7, itemsPrev7);

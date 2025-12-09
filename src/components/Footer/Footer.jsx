@@ -16,7 +16,7 @@ function Footer() {
           justifyContent: "space-between",
           paddingTop: "1rem",
           marginInline: "5%",
-          marginBottom: "-1rem"
+          marginBottom: "-1rem",
         }}
       >
         <div

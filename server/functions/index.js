@@ -8,6 +8,9 @@ exports.refreshTokenScheduled = require('./refreshToken').refreshTokenScheduled
 exports.getOutstandingBalance = require("./utils/freshbooksHandler").getOutstandingBalance;
 exports.convertPngDpi = require('./convertPngDpi').convertPngDpi;
 exports.createOrderWithUploads = require('./createOrderWithUploads').createOrderWithUploads;
+exports.forceEmailVerification = require('./forceEmailVerification').forceEmailVerification;
+exports.sendVerificationEmailCustom = require('./sendVerificationEmailCustom').sendVerificationEmailCustom;
+exports.markEmailVerified = require('./markEmailVerified').markEmailVerified;
 ;
 
 

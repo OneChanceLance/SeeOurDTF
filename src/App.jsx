@@ -19,6 +19,8 @@ import ArtServicesTemp from "./pages/ArtServicesTemp";
 import ArtServices from "./pages/ArtServices";
 import RouteAnalytics from "./components/RouteAnalytics";
 import DesignStudioPage from "./pages/DesignStudioPage";
+import VerifyEmail from "./pages/VerifyEmail";
+import VerificationReminder from "./components/VerificationReminder";
 
 function App() {
   return (
@@ -26,6 +28,7 @@ function App() {
       <Navbar />
       <main className="App-content">
         <RouteAnalytics />
+        <VerificationReminder />
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/dtf-sheet-builder" element={<CustomerPortal />} />
@@ -43,10 +46,8 @@ function App() {
           <Route path="/contact" element={<ContactPage />} />
           <Route path="/art-services" element={<ArtServices />} />
           <Route path="/design-studio" element={<DesignStudioPage />} />
-          <Route
-            path="/orders"
-            element={<Navigate to="/profile/orders" replace />}
-          />
+          <Route path="/orders" element={<Navigate to="/profile/orders" replace />} />
+          <Route path="/verify-email" element={<VerifyEmail />} />
         </Routes>
       </main>
       <Footer class="footer" />

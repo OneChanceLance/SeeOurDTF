@@ -671,7 +671,9 @@ function ImageOrderDetails({
                     onClick={handleCompletedUpload}
                     disabled={isUploadingCompleted}
                   >
-                    {isUploadingCompleted ? "Uploading…" : "Send completed files"}
+                    {isUploadingCompleted
+                      ? "Uploading…"
+                      : "Send completed files"}
                   </button>
                 </div>
               )}

@@ -5,15 +5,15 @@ const { onRequest } = require('firebase-functions/v2/https');
 const admin = require('firebase-admin');
 
 function generateOrderId() {
-    let id = '';
-    for (let i = 0; i < 8; i += 1) {
-        id += Math.floor(Math.random() * 10).toString();
-    }
-    return id;
+  let id = '';
+  for (let i = 0; i < 8; i += 1) {
+    id += Math.floor(Math.random() * 10).toString();
+  }
+  return id;
 }
 
 if (!admin.apps.length) {
-    admin.initializeApp();
+  admin.initializeApp();
 }
 const db = admin.firestore();
 
@@ -153,25 +153,24 @@ const buildShirtLabOrderEmailHtml = ({ firstName, orderId, items, previews }) =>
 
   const cardsHtml = hasCards
     ? cards
-        .map((card) => {
-          const imageSection = card.imgUrl
-            ? `<div style="flex:0 0 96px;max-width:96px;border-radius:10px;overflow:hidden;border:1px solid #E5E7EB;background:#F9FAFB;margin-right:12px;">
+      .map((card) => {
+        const imageSection = card.imgUrl
+          ? `<div style="flex:0 0 96px;max-width:96px;border-radius:10px;overflow:hidden;border:1px solid #E5E7EB;background:#F9FAFB;margin-right:12px;">
       <img src="${escapeHtml(card.imgUrl)}" alt="Shirt preview" style="display:block;width:100%;height:auto;" />
     </div>`
-            : '';
-          return `<div style="display:flex;align-items:flex-start;margin-bottom:12px;">
+          : '';
+        return `<div style="display:flex;align-items:flex-start;margin-bottom:12px;">
     ${imageSection}
     <div style="flex:1;min-width:0;">
       <div style="font-size:14px;font-weight:600;color:#111827;margin-bottom:4px;">${escapeHtml(card.name)}</div>
-      ${
-        card.details
-          ? `<div style="font-size:13px;color:#4B5563;line-height:1.5;">${escapeHtml(card.details)}</div>`
-          : ''
-      }
+      ${card.details
+            ? `<div style="font-size:13px;color:#4B5563;line-height:1.5;">${escapeHtml(card.details)}</div>`
+            : ''
+          }
     </div>
   </div>`;
-        })
-        .join('\n')
+      })
+      .join('\n')
     : '';
 
   const fallbackHtml = !hasCards && hasFallback
@@ -188,13 +187,13 @@ const buildShirtLabOrderEmailHtml = ({ firstName, orderId, items, previews }) =>
   const previewsHtml = hasPreviews
     ? `<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:12px;">
   ${previews
-    .map(
-      (url) =>
-        `<div style="flex:0 1 150px;max-width:180px;border-radius:10px;overflow:hidden;border:1px solid #E5E7EB;background:#F9FAFB;">
+      .map(
+        (url) =>
+          `<div style="flex:0 1 150px;max-width:180px;border-radius:10px;overflow:hidden;border:1px solid #E5E7EB;background:#F9FAFB;">
       <img src="${escapeHtml(url)}" alt="Design preview" style="display:block;width:100%;height:auto;" />
     </div>`
-    )
-    .join('\n  ')}
+      )
+      .join('\n  ')}
 </div>`
     : '';
 
@@ -221,12 +220,12 @@ const buildShirtLabOrderEmailHtml = ({ firstName, orderId, items, previews }) =>
       </div>
 
       ${hasPreviews
-        ? `<div style="padding:0 20px 16px 20px;">
+      ? `<div style="padding:0 20px 16px 20px;">
         <h3 style="margin:0 0 6px 0;font-size:15px;color:#111827;">Front previews</h3>
         <p style="margin:0 0 8px 0;font-size:13px;color:#6B7280;">Here are the front previews for your designs:</p>
         ${previewsHtml}
       </div>`
-        : ''}
+      : ''}
 
       <div style="padding:8px 20px 20px 20px;">
         <div style="border:1px dashed #E5E7EB;border-radius:12px;padding:12px 14px;background:#F9FAFB;font-size:13px;color:#4B5563;line-height:1.6;">
@@ -256,102 +255,102 @@ const createOrderWithUploads = onRequest(
   async (req, res) => {
     // CORS preflight
     if (req.method === 'OPTIONS') {
-        res.set('Access-Control-Allow-Origin', '*');
-        res.set('Access-Control-Allow-Methods', 'POST,OPTIONS');
-        res.set('Access-Control-Allow-Headers', 'Content-Type, X-Shirtlab-Token, Authorization');
-        res.status(200).send('ok');
-        return;
+      res.set('Access-Control-Allow-Origin', '*');
+      res.set('Access-Control-Allow-Methods', 'POST,OPTIONS');
+      res.set('Access-Control-Allow-Headers', 'Content-Type, X-Shirtlab-Token, Authorization');
+      res.status(200).send('ok');
+      return;
     }
 
     if (req.method !== 'POST') {
-        res.status(405).json({ error: 'Method not allowed' });
-        return;
+      res.status(405).json({ error: 'Method not allowed' });
+      return;
     }
 
     const payload = req.body || {};
     const {
-        first_name,
-        last_name,
-        company,
-        phone,
-        email,
-        order_details,
-        order_total,
-        payment_status,
-        status,
-        items,
-        designs,
+      first_name,
+      last_name,
+      company,
+      phone,
+      email,
+      order_details,
+      order_total,
+      payment_status,
+      status,
+      items,
+      designs,
     } = payload;
 
     const safeFirstName = normalizeString(first_name);
     const safeLastName = normalizeString(last_name);
     const safeEmail = normalizeString(email).toLowerCase();
     if (!safeFirstName || !safeLastName || !safeEmail) {
-        res
-            .status(400)
-            .json({ error: 'first_name, last_name, and email are required.' });
-        return;
+      res
+        .status(400)
+        .json({ error: 'first_name, last_name, and email are required.' });
+      return;
     }
 
     try {
-        const now = admin.firestore.FieldValue.serverTimestamp();
-        const orderId = generateOrderId();
-        const cleanedItems = normalizeArrayField(items);
-        const cleanedDesigns = normalizeArrayField(designs);
+      const now = admin.firestore.FieldValue.serverTimestamp();
+      const orderId = generateOrderId();
+      const cleanedItems = normalizeArrayField(items);
+      const cleanedDesigns = normalizeArrayField(designs);
 
-        await db
-            .collection('shirtLabOrders')
-            .doc(orderId)
-            .set({
-                order_id: orderId,
-                first_name: safeFirstName,
-                last_name: safeLastName,
-                company: normalizeString(company) || null,
-                phone: normalizeString(phone),
-                items: cleanedItems && cleanedItems.length ? cleanedItems : null,
-                designs: cleanedDesigns && cleanedDesigns.length ? cleanedDesigns : null,
-                order_details: normalizeString(order_details) || null,
-                email: safeEmail,
-                payment_status:
-                    typeof payment_status === 'boolean' ? payment_status : true,
-                order_total: typeof order_total === 'number' ? order_total : Number(order_total) || null,
-                status: normalizeString(status) || 'pending',
-                created_at: now,
-                updated_at: now,
-            });
+      await db
+        .collection('shirtLabOrders')
+        .doc(orderId)
+        .set({
+          order_id: orderId,
+          first_name: safeFirstName,
+          last_name: safeLastName,
+          company: normalizeString(company) || null,
+          phone: normalizeString(phone),
+          items: cleanedItems && cleanedItems.length ? cleanedItems : null,
+          designs: cleanedDesigns && cleanedDesigns.length ? cleanedDesigns : null,
+          order_details: normalizeString(order_details) || null,
+          email: safeEmail,
+          payment_status:
+            typeof payment_status === 'boolean' ? payment_status : true,
+          order_total: typeof order_total === 'number' ? order_total : Number(order_total) || null,
+          status: normalizeString(status) || 'pending',
+          created_at: now,
+          updated_at: now,
+        });
 
-        // Queue a confirmation email via the Firestore "mail" collection (used by the email extension).
-        try {
-            const subject = `Your See Our Designs order #${orderId}`;
-            const previewUrls = extractPreviewUrls(cleanedDesigns || designs || []);
-            const html = buildShirtLabOrderEmailHtml({
-                firstName: safeFirstName,
-                orderId,
-                items: cleanedItems || items || [],
-                previews: previewUrls,
-            });
+      // Queue a confirmation email via the Firestore "mail" collection (used by the email extension).
+      try {
+        const subject = `Your See Our Designs order #${orderId}`;
+        const previewUrls = extractPreviewUrls(cleanedDesigns || designs || []);
+        const html = buildShirtLabOrderEmailHtml({
+          firstName: safeFirstName,
+          orderId,
+          items: cleanedItems || items || [],
+          previews: previewUrls,
+        });
 
-            await db.collection('mail').add({
-                to: [safeEmail],
-                message: {
-                    subject,
-                    html,
-                },
-            });
-            console.log('[createOrderWithUploads] Queued confirmation email for', safeEmail, 'order', orderId);
-        } catch (emailErr) {
-            console.error('[createOrderWithUploads] Failed to queue confirmation email', emailErr);
-        }
+        await db.collection('mail').add({
+          to: [safeEmail],
+          message: {
+            subject,
+            html,
+          },
+        });
+        console.log('[createOrderWithUploads] Queued confirmation email for', safeEmail, 'order', orderId);
+      } catch (emailErr) {
+        console.error('[createOrderWithUploads] Failed to queue confirmation email', emailErr);
+      }
 
-        res.set('Access-Control-Allow-Origin', '*');
-        res.status(200).json({ ok: true });
+      res.set('Access-Control-Allow-Origin', '*');
+      res.status(200).json({ ok: true });
     } catch (err) {
-        console.error('[createOrderWithUploads] Firestore insert failed', err);
-        res.status(500).json({ error: 'Failed to record order in Firebase.' });
+      console.error('[createOrderWithUploads] Firestore insert failed', err);
+      res.status(500).json({ error: 'Failed to record order in Firebase.' });
     }
   }
 );
 
 module.exports = {
-    createOrderWithUploads,
+  createOrderWithUploads,
 };

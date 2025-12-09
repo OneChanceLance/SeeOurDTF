@@ -1,15 +1,26 @@
 if (process.env.NODE_ENV !== 'production') {
   require("dotenv").config();
 }
+const normalizeBool = (value, defaultValue = false) => {
+  if (typeof value === "boolean") return value;
+  if (value === undefined || value === null) return defaultValue;
+  const normalized = String(value).toLowerCase();
+  if (["true", "1", "yes", "on"].includes(normalized)) return true;
+  if (["false", "0", "no", "off"].includes(normalized)) return false;
+  return defaultValue;
+};
 const { getSecret } = require("firebase-functions/params");
 const { onRequest } = require("firebase-functions/v2/https");
 const { admin, db } = require("./firebaseAdmin");
 const { defineSecret } = require("firebase-functions/params");
 const fetch = require("node-fetch");
+const { sendEmailVerificationEmail } = require("./sendEmail");
 const { findFreshbooksClientIdForUser } = require("./utils/clientSearch");
 const { createFreshbooksClient } = require("./utils/clientCreate");
+const { resolveVerificationRedirectUrl } = require("./utils/verification");
 
 const FRESHBOOKS_ACCOUNT_ID = defineSecret("FRESHBOOKS_ACCOUNT_ID");
+const EMAIL_VERIFICATION_REDIRECT_URL = resolveVerificationRedirectUrl();
 
 exports.createAccount = onRequest(
   { secrets: [FRESHBOOKS_ACCOUNT_ID] },
@@ -28,6 +39,7 @@ exports.createAccount = onRequest(
       firstName,
       lastName,
       phone = "",
+      skipVerificationEmail = false,
     } = req.body || {};
 
     if (
@@ -45,7 +57,13 @@ exports.createAccount = onRequest(
           "Required fields: email (string), password (string), firstName (string), lastName (string).",
       });
     }
-
+    const phoneValue = typeof phone === "string" ? phone.trim() : "";
+    if (!/^\+\d{10,15}$/.test(phoneValue)) {
+      return res.status(400).json({
+        message:
+          "A valid phone number in international format (e.g. +15551234567) is required for two-factor authentication.",
+      });
+    }
 
     const normalizedEmail = email.trim().toLowerCase();
 
@@ -53,10 +71,11 @@ exports.createAccount = onRequest(
     let newUserDocRef = null;
 
     try {
+      const displayName = `${firstName} ${lastName}`.trim();
       newUserRecord = await admin.auth().createUser({
         email: normalizedEmail,
         password,
-        displayName: `${firstName} ${lastName}`,
+        displayName,
         emailVerified: false,
       });
       const uid = newUserRecord.uid;
@@ -66,14 +85,39 @@ exports.createAccount = onRequest(
         email: normalizedEmail,
         firstName,
         lastName,
-        phone,
+        phone: phoneValue,
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        emailVerified: false,
         discount: 0,
         rate: 0.04,
         role: 3,
         net30Approved: false,
         stripeFee: true,
       });
+
+      const shouldSendVerification = !normalizeBool(skipVerificationEmail, false);
+      if (shouldSendVerification) {
+        const actionCodeSettings = {
+          url: EMAIL_VERIFICATION_REDIRECT_URL,
+          handleCodeInApp: true,
+        };
+
+        try {
+          const verificationLink = await admin
+            .auth()
+            .generateEmailVerificationLink(normalizedEmail, actionCodeSettings);
+          await sendEmailVerificationEmail({
+            to: normalizedEmail,
+            displayName,
+            verificationLink,
+          });
+        } catch (verificationErr) {
+          console.error("❌ Failed to send verification email:", verificationErr);
+          throw new Error("Unable to send verification email.");
+        }
+      } else {
+        console.log("ℹ️ Skipping verification email per request.");
+      }
 
       // Ensure the FreshBooks client exists for this email (create if needed)
       let clientId;
@@ -141,7 +185,13 @@ exports.createAccount = onRequest(
 
       await newUserDocRef.update({ freshbooksClientId: clientId });
 
-      return res.status(201).json({ success: true, uid, freshbooksClientId: clientId });
+      return res.status(201).json({
+        success: true,
+        uid,
+        freshbooksClientId: clientId,
+        requiresEmailVerification: true,
+        verificationEmailSent: shouldSendVerification,
+      });
     } catch (err) {
       console.error("createAccount error:", err);
 

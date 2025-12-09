@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { db } from "../firebase";
+import { db, functions } from "../firebase";
 import {
   collection,
   doc,
@@ -11,6 +11,7 @@ import {
   orderBy,
 } from "firebase/firestore";
 import { getStorage, ref, uploadBytes, getDownloadURL } from "firebase/storage";
+import { httpsCallable } from "firebase/functions";
 import "./UsersPanel.scss";
 
 /* -------------------- UserDetails (inline page) -------------------- */
@@ -31,6 +32,8 @@ function UserDetails({ user, onBack, onUserUpdated }) {
   const [isEditing, setIsEditing] = useState(false);
   const [orders, setOrders] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(true);
+  const [forcingVerification, setForcingVerification] = useState(false);
+  const [forceStatus, setForceStatus] = useState("");
 
   useEffect(() => {
     setFn(user.firstName || "");
@@ -159,6 +162,16 @@ function UserDetails({ user, onBack, onUserUpdated }) {
     }
   };
 
+  const hasEmailVerified =
+    user.emailVerified !== undefined && user.emailVerified !== null;
+  const emailVerified = hasEmailVerified ? user.emailVerified === true : null;
+  const verificationLabel =
+    emailVerified === true
+      ? "Verified"
+      : emailVerified === false
+      ? "Not verified"
+      : "Unknown";
+
   const uploadAvatar = async (file) => {
     if (!file) return;
     try {
@@ -175,6 +188,29 @@ function UserDetails({ user, onBack, onUserUpdated }) {
       alert("Failed to upload image");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const triggerForceVerification = async () => {
+    if (!user?.id) return;
+    setForceStatus("");
+    setForcingVerification(true);
+    try {
+      const callable = httpsCallable(functions, "forceEmailVerification");
+      const result = await callable({ uid: user.id });
+      if (result?.data?.ok) {
+        setForceStatus("Verification email sent and user marked as pending.");
+      } else {
+        setForceStatus("Unable to trigger verification. Please try again.");
+      }
+      onUserUpdated?.({ ...user, requireEmailReverify: true, emailVerified: false });
+    } catch (err) {
+      console.error("force verification failed", err);
+      setForceStatus(
+        err?.message || "Failed to trigger verification. Try again."
+      );
+    } finally {
+      setForcingVerification(false);
     }
   };
 
@@ -202,8 +238,30 @@ function UserDetails({ user, onBack, onUserUpdated }) {
               Edit
             </button>
           )}
+          <button
+            className="cu-btn"
+            onClick={triggerForceVerification}
+            disabled={forcingVerification}
+          >
+            {forcingVerification ? "Sending..." : "Force Email Verification"}
+          </button>
         </div>
       </div>
+      {forceStatus ? (
+        <div
+          className="ud-alert"
+          style={{
+            marginBottom: 16,
+            padding: "8px 12px",
+            borderRadius: 6,
+            background: "rgba(148, 201, 64, 0.1)",
+            color: "#3c4b1a",
+            fontSize: 14,
+          }}
+        >
+          {forceStatus}
+        </div>
+      ) : null}
 
       <div className="ud-grid">
         {/* Details Header Grid */}
@@ -390,6 +448,14 @@ function UserDetails({ user, onBack, onUserUpdated }) {
                   </span>
                 </div>
                 <div className="ud-field ud-colspan">
+                  <span className="ud-field__label">Email Verification</span>
+                  <span
+                    className={`ud-badge ${emailVerified === true ? "ud-badge--ok" : "ud-badge--off"}`}
+                  >
+                    {verificationLabel}
+                  </span>
+                </div>
+                <div className="ud-field ud-colspan">
                   <span className="ud-field__label">Role</span>
                   <span className="ud-field__value">
                     {ROLE_LABEL_LOCAL[Number(role)] || "Personal"}
@@ -487,6 +553,7 @@ function AddCustomerForm({ onCancel, onCreated }) {
         lastName: ln.trim(),
         email: email.trim() || null,
         phone: phone.trim() || null,
+        emailVerified: false,
         country,
         organization: company.trim() || null,
         address: address.trim() || null,
@@ -932,7 +999,7 @@ export default function UsersPanel() {
             <div className="op-cell cu-cell--last">Last Order</div>
             <div className="op-cell cu-cell--type">Account Type</div>
             <div className="op-cell cu-cell--spent">Spent</div>
-            <div className="op-cell cu-cell--since">Created</div>
+            <div className="op-cell cu-cell--since">Created</div>{" "}
           </div>
 
           {loading ? (
@@ -955,6 +1022,12 @@ export default function UsersPanel() {
                   null;
                 const lastOrder = fmtDateDMY(u.lastOrderAt);
                 const since = fmtDateDMY(u.createdAt);
+                const hasEmailVerified =
+                  u.emailVerified !== undefined && u.emailVerified !== null;
+                const emailVerified = hasEmailVerified ? u.emailVerified === true : null;
+                const needsVerification =
+                  emailVerified === false ||
+                  (!hasEmailVerified && Boolean(u.requireEmailReverify));
                 return (
                   <div
                     key={u.id}
@@ -988,6 +1061,24 @@ export default function UsersPanel() {
                       </div>
 
                       <div className="cu-name">
+                        {needsVerification && (
+                          <span
+                            style={{
+                              padding: "0 6px",
+                              borderRadius: 12,
+                              background: "rgba(255, 193, 7, 0.16)",
+                              marginRight: "6px",
+                              color: "#c77c00",
+                              fontSize: 12,
+                              fontWeight: 600,
+                              lineHeight: "18px",
+                              border: "1px solid rgba(255,193,7,0.4)",
+                            }}
+                            title="Email verification required"
+                          >
+                            !
+                          </span>
+                        )}
                         {org ||
                           `${u.firstName || ""} ${u.lastName || ""}`.trim() ||
                           "Unnamed"}
