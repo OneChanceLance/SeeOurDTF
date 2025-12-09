@@ -103,7 +103,7 @@ export default function HomePage() {
             >
               <button
                 onClick={() => {
-                  localStorage.setItem("sodtf-whats-new-v5", "true");
+                  localStorage.setItem("sodtf-whats-new-v6", "true");
                   setShowWhatsNew(false);
                 }}
                 style={{

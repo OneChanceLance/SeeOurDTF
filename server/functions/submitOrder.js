@@ -704,7 +704,7 @@ exports.submitOrder = onRequest(
                 subtotal,
                 amountPaid,
                 items: itemsForEmail,
-                trackUrl: `https://www.sodtf.com/profile/orders/${encodeURIComponent(orderId)}`
+                trackUrl: `https://sodtf.com/profile/orders/${encodeURIComponent(orderId)}`
               });
               const userDoc = await db.collection('users').doc(userId).get();
               const fallbackEmail = userDoc.exists ? (userDoc.data().email || '') : '';
