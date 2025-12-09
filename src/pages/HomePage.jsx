@@ -14,7 +14,7 @@ export default function HomePage() {
   const [showWhatsNew, setShowWhatsNew] = useState(false);
 
   useEffect(() => {
-    const hasSeen = localStorage.getItem("sodtf-whats-new-v5");
+    const hasSeen = localStorage.getItem("sodtf-whats-new-v6");
     if (!hasSeen) setShowWhatsNew(true);
   }, []);
 
@@ -51,7 +51,7 @@ export default function HomePage() {
               paddingTop: 0,
               borderRadius: "12px",
               color: "#5A6872",
-              maxWidth: "90%",
+              maxWidth: "50%",
               textAlign: "center",
               boxShadow: "0 0 20px rgba(0,0,0,0.3)",
             }}
@@ -81,17 +81,14 @@ export default function HomePage() {
               >
                 <StarRounded style={{ marginRight: "0.5rem" }} />
                 <span>
-                  <b>Introducing Art Services.</b> Request edits, color tweaks,
-                  font swaps, and version updates straight from the site!
+                  <b>We just rolled out Email Verification!</b>
                 </span>
               </div>
-              <div style={{ display: "flex", alignItems: "center" }}>
-                <StarRounded style={{ marginRight: "0.5rem" }} />
-                <span>
-                  <b>Design Studio is live.</b> Create artwork from scratch,
-                  upload brand assets, and generate print-ready files you can
-                  order instantly.
-                </span>
+              <div style={{ textAlign: "left" }}>
+                New accounts now require email confirmation before accessing the
+                site. This is the first step in a larger security upgrade.
+                Stronger auth options and more safeguards are coming soon to
+                keep your account safer than ever.
               </div>
             </div>
 
