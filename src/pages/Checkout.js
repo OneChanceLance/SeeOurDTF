@@ -447,6 +447,30 @@ const Checkout = () => {
       ? canvasImages
       : (idbCanvasImages && idbCanvasImages.length ? idbCanvasImages : idbExpandedFromGroups);
     const effectivePictures = (Array.isArray(pictures) && pictures.length) ? pictures : idbPictures;
+
+    // Disallow duplicate picture names within a single order.
+    // This prevents two different sizes of the same art (e.g. 4x4 and 6x6)
+    // from being stored under one shared name.
+    const nameCounts = {};
+    for (let i = 0; i < effectivePictures.length; i++) {
+      const pic = effectivePictures[i];
+      const rawName = typeof pic?.name === 'string' ? pic.name.trim() : '';
+      if (!rawName) continue;
+      const key = rawName.toLowerCase();
+      nameCounts[key] = (nameCounts[key] || 0) + 1;
+    }
+    const hasDuplicateNames = Object.values(nameCounts).some((count) => count > 1);
+    if (hasDuplicateNames) {
+      setLoading(false);
+      setUploading(false);
+      setUploadTotal(0);
+      setUploadedCount(0);
+      setErrorCode('CHK-NAME');
+      setErrorMessage('Pictures cannot share the same name. Please give each picture a unique name before checkout.');
+      setShowErrorOverlay(true);
+      return;
+    }
+
     const storage = getStorage();
     const userId = auth.currentUser?.uid || 'anonymous';
     let uploadedImageURLs = [];

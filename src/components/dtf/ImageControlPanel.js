@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { flushSync } from 'react-dom';
 import { Box, Card, CardContent, Typography, Button, Divider, List, ListItem, ListItemText, ListItemAvatar, Avatar, Checkbox, FormControlLabel } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -59,7 +59,8 @@ export default function ImageControlPanel({ images, setImages, onProceedClick })
         heightIn: img.heightIn,
         quantity: img.quantity,
         scale: img.scale,
-        lockAspectRatio: img.lockAspectRatio
+        lockAspectRatio: img.lockAspectRatio,
+        fromRecent: img.fromRecent === true,
       }));
       const db = openReq.result;
       const tx = db.transaction('sessions', 'readwrite');
@@ -95,7 +96,8 @@ export default function ImageControlPanel({ images, setImages, onProceedClick })
       heightIn: img.heightIn,
       quantity: img.quantity,
       scale: img.scale,
-      lockAspectRatio: img.lockAspectRatio
+      lockAspectRatio: img.lockAspectRatio,
+      fromRecent: img.fromRecent === true,
     }));
     const openReq2 = indexedDB.open('dtfSessionDb');
     openReq2.onsuccess = () => {
@@ -113,6 +115,8 @@ export default function ImageControlPanel({ images, setImages, onProceedClick })
   const [shouldProceed, setShouldProceed] = useState(false);
   const [showRecent, setShowRecent] = useState(false);
   const [showError, setShowError] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+  const [libraryNames, setLibraryNames] = useState([]);
 
   // Drag and drop handlers
   const handleDrop = (event) => {
@@ -159,6 +163,40 @@ export default function ImageControlPanel({ images, setImages, onProceedClick })
   const handleDragOver = (event) => {
     event.preventDefault();
   };
+
+  // Load existing library image names (user's pictures/* in Storage)
+  useEffect(() => {
+    const user = auth.currentUser;
+    if (!user) return;
+    let cancelled = false;
+    const loadLibraryNames = async () => {
+      try {
+        const storage = getStorage();
+        const baseRef = ref(storage, `pictures/${user.uid}`);
+        const seen = new Set();
+        const stack = [baseRef];
+        while (stack.length) {
+          const currentRef = stack.pop();
+          const res = await listAll(currentRef);
+          res.items.forEach((item) => {
+            if (item.name) {
+              seen.add(item.name.toLowerCase());
+            }
+          });
+          res.prefixes.forEach((p) => stack.push(p));
+        }
+        if (!cancelled) {
+          setLibraryNames(Array.from(seen));
+        }
+      } catch (err) {
+        console.error('[ImageControlPanel] Failed to load library image names:', err);
+      }
+    };
+    loadLibraryNames();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (shouldProceed) {
@@ -233,6 +271,69 @@ export default function ImageControlPanel({ images, setImages, onProceedClick })
       saveSessionImages(newImages);
     }
   };
+
+  // Compute per-image warnings for visual outlines and gating proceed-to-checkout.
+  const imageWarnings = useMemo(() => {
+    const libraryNameSet = new Set(
+      (libraryNames || []).map((n) => String(n || '').toLowerCase()).filter(Boolean)
+    );
+    const nameCounts = {};
+    localImages.forEach((img) => {
+      const rawName = typeof img?.name === 'string' ? img.name.trim() : '';
+      if (!rawName) return;
+      const key = rawName.toLowerCase();
+      nameCounts[key] = (nameCounts[key] || 0) + 1;
+    });
+    return localImages.map((img) => {
+      const nameRaw = typeof img?.name === 'string' ? img.name.trim() : '';
+      const nameKey = nameRaw.toLowerCase();
+      const widthInNum = Number(img.widthIn);
+      const heightInNum = Number(img.heightIn);
+      const qtyNum = Number(img.quantity);
+
+      const missingName = !nameRaw;
+      const missingQuantity = !Number.isFinite(qtyNum) || qtyNum <= 0;
+      const missingWidth =
+        !Number.isFinite(widthInNum) || widthInNum <= 0;
+      const missingHeight =
+        !Number.isFinite(heightInNum) || heightInNum <= 0;
+      const exceedsWidth =
+        !missingWidth && widthInNum > CANVAS_WIDTH;
+      const exceedsHeight =
+        !missingHeight && heightInNum > CANVAS_HEIGHT;
+      const missingSize = missingWidth || missingHeight;
+      const exceedsCanvas = exceedsWidth || exceedsHeight;
+      const duplicateName =
+        !!nameRaw && nameCounts[nameKey] && nameCounts[nameKey] > 1;
+      // Warn when a non-recent image's name matches an existing library image name
+      const nameClashesLibrary =
+        !!nameRaw && img?.fromRecent !== true && libraryNameSet.has(nameKey);
+      const hasWarning =
+        missingName ||
+        missingQuantity ||
+        missingWidth ||
+        missingHeight ||
+        exceedsWidth ||
+        exceedsHeight ||
+        duplicateName ||
+        nameClashesLibrary;
+      return {
+        missingName,
+        missingQuantity,
+        missingWidth,
+        missingHeight,
+        missingSize,
+        exceedsWidth,
+        exceedsHeight,
+        exceedsCanvas,
+        duplicateName,
+        nameClashesLibrary,
+        hasWarning,
+      };
+    });
+  }, [localImages, CANVAS_WIDTH, CANVAS_HEIGHT, libraryNames]);
+
+  const hasAnyWarnings = imageWarnings.some((w) => w.hasWarning);
   const arrangerRef = useRef();
   return (
     <>
@@ -264,7 +365,7 @@ export default function ImageControlPanel({ images, setImages, onProceedClick })
             flexDirection: 'column',
             alignItems: 'center'
           }}>
-            ⚠️ Please fill out all fields before arranging.
+            ⚠️ {errorMessage || 'Please fill out all fields before arranging.'}
             <Button
               onClick={() => setShowError(false)}
               variant="contained"
@@ -345,17 +446,18 @@ export default function ImageControlPanel({ images, setImages, onProceedClick })
                 CANVAS_WIDTH={CANVAS_WIDTH}
                 CANVAS_HEIGHT={CANVAS_HEIGHT}
                 updateImage={updateImage}
+                warning={imageWarnings[i]}
               />
             ))}
-            <ArrangeButton onClick={() => {
+            <ArrangeButton disabled={hasAnyWarnings} onClick={() => {
               console.log('🧠 Arrange button clicked');
 
-              setShowError(false); // Always hide the error popup before doing anything
+              // Always hide the error popup before doing anything
+              setShowError(false);
+              setErrorMessage('');
 
-              const allValid = localImages.every(img =>
-                img.name && img.widthIn && img.heightIn && img.quantity,
-              );
-              if (!allValid) {
+              if (hasAnyWarnings) {
+                setErrorMessage('Please resolve the highlighted warnings (name, quantity, size, and canvas size) before proceeding to checkout.');
                 setShowError(true);
                 return;
               }

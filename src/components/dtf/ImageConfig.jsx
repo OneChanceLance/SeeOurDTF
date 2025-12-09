@@ -15,14 +15,35 @@ export default function ImageConfig({
   CANVAS_WIDTH,
   CANVAS_HEIGHT,
   updateImage,
+  warning,
 }) {
+  const hasWarning = !!warning?.hasWarning;
+  const exceedsCanvas =
+    !!warning?.exceedsCanvas ||
+    img.widthIn > CANVAS_WIDTH ||
+    img.heightIn > CANVAS_HEIGHT;
+
+  const hasNameError = !!(
+    warning?.missingName ||
+    warning?.duplicateName ||
+    warning?.nameClashesLibrary
+  );
+  const hasQtyError = !!warning?.missingQuantity;
+  const hasWidthError = !!(warning?.missingWidth || warning?.exceedsWidth);
+  const hasHeightError = !!(warning?.missingHeight || warning?.exceedsHeight);
+
+  const nameBorderColor = hasNameError ? "#d32f2f" : "#5A6872";
+  const qtyBorderColor = hasQtyError ? "#d32f2f" : "#5A6872";
+  const widthBorderColor = hasWidthError ? "#d32f2f" : "#5A6872";
+  const heightBorderColor = hasHeightError ? "#d32f2f" : "#5A6872";
+
   return (
     <Card
       sx={{
         backgroundColor: "#f5f5f5",
         boxShadow: "none",
+        border: "1px solid transparent",
         maxHeight: "auto",
-
       }}
     >
       <CardContent
@@ -30,7 +51,6 @@ export default function ImageConfig({
           display: "flex",
           alignContent: "center",
           justifyContent: "center",
-          
         }}
       >
         <Box
@@ -40,7 +60,7 @@ export default function ImageConfig({
             gap: 3,
             alignItems: "center",
             justifyContent: "left",
-                    marginTop: '1rem'
+            marginTop: "1rem",
           }}
         >
           <img
@@ -56,7 +76,7 @@ export default function ImageConfig({
             onChange={(e) => updateImage(index, "name", e.target.value)}
             sx={{
               background: "#fff",
-              border: "1px solid #5A6872",
+              border: `1px solid ${nameBorderColor}`,
               borderRadius: "0.5rem",
               maxWidth: "100px",
               minHeight: "3rem",
@@ -88,8 +108,16 @@ export default function ImageConfig({
               style: { top: "50%", transform: "translateY(-50%)" },
             }}
             required
-            error={!img.name}
-            helperText={!img.name ? "Required" : ""}
+            error={hasNameError}
+            helperText={
+              warning?.missingName
+                ? "Required"
+                : warning?.duplicateName
+                  ? "Duplicate name"
+                  : warning?.nameClashesLibrary
+                    ? "Duplicate name in library"
+                    : ""
+            }
           />
 
           <TextField
@@ -110,7 +138,7 @@ export default function ImageConfig({
             }}
             sx={{
               background: "#fff",
-              border: "1px solid #5A6872",
+              border: `1px solid ${qtyBorderColor}`,
               borderRadius: "0.5rem",
               maxWidth: "80px",
               maxHeight: "3rem",
@@ -121,7 +149,7 @@ export default function ImageConfig({
                 height: "3rem",
                 display: "flex",
                 paddingLeft: "0.5rem",
-                top: '-8px',
+                top: "-8px",
                 alignItems: "center",
                 justifyItems: "center",
               },
@@ -132,7 +160,7 @@ export default function ImageConfig({
                 justifyContent: "center",
               },
               "& .MuiInputLabel-root": {
-                top: '-20%',
+                top: "-20%",
                 left: "50%",
                 transform: "translate(-50%, -50%)",
                 fontSize: "0.85rem",
@@ -145,8 +173,8 @@ export default function ImageConfig({
             size="medium"
             InputProps={{ disableUnderline: true }}
             required
-            error={!img.quantity}
-            helperText={!img.quantity ? "Required" : ""}
+            error={hasQtyError}
+            helperText={hasQtyError ? "Required" : ""}
           />
 
           <TextField
@@ -165,9 +193,9 @@ export default function ImageConfig({
                 );
               }
             }}
-               sx={{
+            sx={{
               background: "#fff",
-              border: "1px solid #5A6872",
+              border: `1px solid ${widthBorderColor}`,
               borderRadius: "0.5rem",
               maxWidth: "80px",
               maxHeight: "3rem",
@@ -178,7 +206,7 @@ export default function ImageConfig({
                 height: "3rem",
                 display: "flex",
                 paddingLeft: "0.5rem",
-                top: '-8px',
+                top: "-8px",
                 alignItems: "center",
                 justifyItems: "center",
               },
@@ -189,7 +217,7 @@ export default function ImageConfig({
                 justifyContent: "center",
               },
               "& .MuiInputLabel-root": {
-                      top: '-20%',
+                top: "-20%",
                 left: "50%",
                 transform: "translate(-50%, -50%)",
                 fontSize: "0.85rem",
@@ -202,8 +230,14 @@ export default function ImageConfig({
             size="medium"
             InputProps={{ disableUnderline: true }}
             required
-            error={!img.widthIn}
-            helperText={!img.widthIn ? "Required" : ""}
+            error={hasWidthError}
+            helperText={
+              warning?.missingWidth
+                ? "Required"
+                : warning?.exceedsWidth
+                  ? `Over ${CANVAS_WIDTH}" `
+                  : ""
+            }
           />
           <TextField
             label="Height (in)"
@@ -221,9 +255,9 @@ export default function ImageConfig({
                 );
               }
             }}
-                       sx={{
+            sx={{
               background: "#fff",
-              border: "1px solid #5A6872",
+              border: `1px solid ${heightBorderColor}`,
               borderRadius: "0.5rem",
               maxWidth: "80px",
               maxHeight: "3rem",
@@ -234,7 +268,7 @@ export default function ImageConfig({
                 height: "3rem",
                 display: "flex",
                 paddingLeft: "0.5rem",
-                top: '-8px',
+                top: "-8px",
                 alignItems: "center",
                 justifyItems: "center",
               },
@@ -245,7 +279,7 @@ export default function ImageConfig({
                 justifyContent: "center",
               },
               "& .MuiInputLabel-root": {
-                top: '-20%',
+                top: "-20%",
                 left: "50%",
                 transform: "translate(-50%, -50%)",
                 fontSize: "0.85rem",
@@ -258,8 +292,14 @@ export default function ImageConfig({
             size="medium"
             InputProps={{ disableUnderline: true }}
             required
-            error={!img.heightIn}
-            helperText={!img.heightIn ? "Required" : ""}
+            error={hasHeightError}
+            helperText={
+              warning?.missingHeight
+                ? "Required"
+                : warning?.exceedsHeight
+                  ? `Over ${CANVAS_HEIGHT}"`
+                  : ""
+            }
           />
           <FormControlLabel
             control={
@@ -285,12 +325,6 @@ export default function ImageConfig({
             sx={{ ml: 1, mr: 2 }}
           />
         </Box>
-        {(img.widthIn > CANVAS_WIDTH || img.heightIn > CANVAS_HEIGHT) && (
-          <Typography variant="body2" color="error" sx={{ mt: 1, ml: 3 }}>
-            Warning: Image exceeds canvas size ({CANVAS_WIDTH}" x{" "}
-            {CANVAS_HEIGHT}")
-          </Typography>
-        )}
       </CardContent>
     </Card>
   );
