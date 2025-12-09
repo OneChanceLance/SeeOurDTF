@@ -680,7 +680,8 @@ function App() {
                         heightIn: img.heightIn,
                         quantity: img.quantity || 1,
                         src: img.url || img.previewUrl || img.src,
-                        lockAspectRatio: true
+                        lockAspectRatio: true,
+                        fromRecent: img.fromRecent === true,
                       }));
                       saveSessionData(sessionId, { images: serializableImages });
                       return updated;
