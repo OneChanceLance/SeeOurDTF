@@ -13,6 +13,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 import RecentlyUploaded from './RecentlyUploaded';
 import { roundSize } from '../../utils/money';
+import { DPI } from '../../config/dtfConfig';
 
 export default function ImageControlPanel({ images, setImages, onProceedClick }) {
 
@@ -125,8 +126,8 @@ export default function ImageControlPanel({ images, setImages, onProceedClick })
         reader.onload = (e) => {
           const img = new Image();
           img.onload = () => {
-      const widthIn = roundSize(img.width / 100);
-      const heightIn = roundSize(img.height / 100);
+            const widthIn = roundSize(img.width / DPI);
+            const heightIn = roundSize(img.height / DPI);
             const newImg = {
               src: e.target.result,
               name: file.name,

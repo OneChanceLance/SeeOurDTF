@@ -558,7 +558,18 @@ const Checkout = () => {
         });
       }
 
-      await uploadString(storageRef, dataUrl, 'data_url');
+      // Persist the intended physical dimensions (if present) as custom metadata
+      const metaDims = {};
+      const wIn = Number(picture.widthIn);
+      const hIn = Number(picture.heightIn);
+      if (wIn && !Number.isNaN(wIn)) metaDims.widthIn = String(wIn);
+      if (hIn && !Number.isNaN(hIn)) metaDims.heightIn = String(hIn);
+
+      const metadata = Object.keys(metaDims).length
+        ? { customMetadata: metaDims }
+        : undefined;
+
+      await uploadString(storageRef, dataUrl, 'data_url', metadata);
       const downloadURL = await getDownloadURL(storageRef);
       picture.file = downloadURL;
       setUploadedCount((prev) => prev + 1);
