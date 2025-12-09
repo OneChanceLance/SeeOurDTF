@@ -94,7 +94,7 @@ function buildChewyStyleConfirmation({
         <h1 style="margin:10px 0 0 0;font-size:24px;line-height:1.2;color:#0f172a;">Your order is on its way.</h1>
       </div>
       <div style="text-align:center;padding:8px 20px 20px 20px;">
-        <a href="${trackUrl || `https://seeourdesigns.com/orders/${encodeURIComponent(orderId || '')}`}" style="display:inline-block;padding:12px 18px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-weight:700;font-size:14px;">TRACK YOUR ORDER</a>
+        <a href="${trackUrl || `https://sodtf.com/orders/${encodeURIComponent(orderId || '')}`}" style="display:inline-block;padding:12px 18px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-weight:700;font-size:14px;">TRACK YOUR ORDER</a>
         <div style="margin-top:10px;font-size:12px;color:#64748b;">Please allow time for status to update.</div>
       </div>
 
@@ -163,7 +163,7 @@ function buildConfirmationEmail({
     ? `<a href="${invoiceUrl}" style="display:inline-block;padding:14px 18px;text-decoration:none;font-weight:600;font-size:14px;border-radius:10px;background:#6C5CE7;color:#fff;">View Invoice</a>`
     : '';
 
-  const ctaSecondary = `<a href="https://seeourdesigns.com/orders/${encodeURIComponent(safe(orderId))}" style="display:inline-block;padding:14px 18px;text-decoration:none;font-weight:600;font-size:14px;border-radius:10px;border:1px solid #d0d4dd;color:#1e1e2f;">View Order Status</a>`;
+  const ctaSecondary = `<a href="https://sodtf.com/orders/${encodeURIComponent(safe(orderId))}" style="display:inline-block;padding:14px 18px;text-decoration:none;font-weight:600;font-size:14px;border-radius:10px;border:1px solid #d0d4dd;color:#1e1e2f;">View Order Status</a>`;
 
   return `
   <div style="background:#f5f7fb;padding:32px 16px;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1e1e2f;">

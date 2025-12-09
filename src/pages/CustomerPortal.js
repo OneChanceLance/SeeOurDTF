@@ -6,12 +6,18 @@ import ClockIcon from '@mui/icons-material/AccessTime';
 import { v4 as uuidv4 } from 'uuid';
 import { roundSize } from '../utils/money';
 import { DPI } from '../config/dtfConfig';
-import { auth } from '../firebase';
+import { auth, db, functions } from '../firebase';
 import { getStorage, ref, listAll, getDownloadURL } from "firebase/storage";
 import RecentlyUploaded from '../components/dtf/RecentlyUploaded';
 import { Button, Paper, Typography, Box } from '@mui/material';
 import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
+import { onAuthStateChanged, sendEmailVerification } from 'firebase/auth';
+import { doc, getDoc, updateDoc } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
+
+const RESEND_COOLDOWN_MS = 60000;
+let verificationSyncPermissionWarned = false;
 
 // --- drag & drop helpers ---
 function isImageFile(file) {
@@ -32,11 +38,11 @@ function loadImageMetaFromFile(file) {
           const { data } = x.getImageData(0, 0, w, h);
           let top = 0, left = 0, right = w - 1, bottom = h - 1;
           const isOpaqueAt = (px) => data[px + 3] > alphaThreshold;
-          for (; top <= bottom; top++) { let f=false; const row=top*w*4; for (let col=0; col<w; col++){ if(isOpaqueAt(row+col*4)){ f=true; break;} } if(f) break; }
-          for (; bottom >= top; bottom--) { let f=false; const row=bottom*w*4; for (let col=0; col<w; col++){ if(isOpaqueAt(row+col*4)){ f=true; break;} } if(f) break; }
-          for (; left <= right; left++) { let f=false; for(let row=top; row<=bottom; row++){ const px=row*w*4+left*4; if(isOpaqueAt(px)){ f=true; break; } } if(f) break; }
-          for (; right >= left; right--) { let f=false; for(let row=top; row<=bottom; row++){ const px=row*w*4+right*4; if(isOpaqueAt(px)){ f=true; break; } } if(f) break; }
-          const cropW = Math.max(0, right-left+1); const cropH = Math.max(0, bottom-top+1);
+          for (; top <= bottom; top++) { let f = false; const row = top * w * 4; for (let col = 0; col < w; col++) { if (isOpaqueAt(row + col * 4)) { f = true; break; } } if (f) break; }
+          for (; bottom >= top; bottom--) { let f = false; const row = bottom * w * 4; for (let col = 0; col < w; col++) { if (isOpaqueAt(row + col * 4)) { f = true; break; } } if (f) break; }
+          for (; left <= right; left++) { let f = false; for (let row = top; row <= bottom; row++) { const px = row * w * 4 + left * 4; if (isOpaqueAt(px)) { f = true; break; } } if (f) break; }
+          for (; right >= left; right--) { let f = false; for (let row = top; row <= bottom; row++) { const px = row * w * 4 + right * 4; if (isOpaqueAt(px)) { f = true; break; } } if (f) break; }
+          const cropW = Math.max(0, right - left + 1); const cropH = Math.max(0, bottom - top + 1);
           if (cropW <= 0 || cropH <= 0 || (cropW === w && cropH === h)) return { changed: false };
           const out = document.createElement('canvas'); out.width = cropW; out.height = cropH;
           out.getContext('2d').drawImage(c, left, top, cropW, cropH, 0, 0, cropW, cropH);
@@ -47,7 +53,7 @@ function loadImageMetaFromFile(file) {
       let srcOut = url; let pxW = img.width; let pxH = img.height;
       const t = trimTransparentBorder(img, 10);
       if (t.changed && t.canvas) {
-        try { srcOut = t.canvas.toDataURL('image/png'); pxW = t.canvas.width; pxH = t.canvas.height; } catch (_) {}
+        try { srcOut = t.canvas.toDataURL('image/png'); pxW = t.canvas.width; pxH = t.canvas.height; } catch (_) { }
       }
       const widthIn = roundSize(pxW / DPI);
       const heightIn = roundSize(pxH / DPI);
@@ -110,6 +116,18 @@ async function loadSessionData(sid) {
     r.onerror = () => rej(r.error);
   })) || {};
 }
+
+const resolveVerificationRedirectUrl = () => {
+  const envUrl =
+    process.env.REACT_APP_EMAIL_VERIFICATION_REDIRECT_URL ||
+    process.env.REACT_APP_APP_BASE_URL ||
+    process.env.REACT_APP_CLIENT_BASE_URL;
+  if (envUrl) return envUrl;
+  if (typeof window !== "undefined" && window.location?.origin) {
+    return `${window.location.origin}/verify-email`;
+  }
+  return "https://seeourdesigns.com/verify-email";
+};
 
 
 
@@ -192,6 +210,197 @@ function App() {
   const [isDragging, setIsDragging] = useState(false);
   const dragCounter = useRef(0);
   const [fatalErrorOverlay, setFatalErrorOverlay] = useState(null);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [verificationLoading, setVerificationLoading] = useState(true);
+  const [verificationStatus, setVerificationStatus] = useState('');
+  const [resendingVerification, setResendingVerification] = useState(false);
+  const [lastVerificationSentAt, setLastVerificationSentAt] = useState(() => {
+    const stored = typeof window !== "undefined"
+      ? window.localStorage.getItem("sodtfVerificationLastSentAt")
+      : null;
+    const num = stored ? Number(stored) : null;
+    return Number.isFinite(num) ? num : null;
+  });
+  const [cooldownMsLeft, setCooldownMsLeft] = useState(() =>
+    lastVerificationSentAt ? Math.max(0, RESEND_COOLDOWN_MS - (Date.now() - lastVerificationSentAt)) : 0
+  );
+  const [verificationChecked, setVerificationChecked] = useState(false);
+  const verificationRedirectUrl = resolveVerificationRedirectUrl();
+
+  useEffect(() => {
+    const computeRemaining = () => {
+      if (!lastVerificationSentAt) return 0;
+      return Math.max(0, RESEND_COOLDOWN_MS - (Date.now() - lastVerificationSentAt));
+    };
+    setCooldownMsLeft(computeRemaining());
+    if (!lastVerificationSentAt) return;
+    const id = setInterval(() => {
+      const remaining = computeRemaining();
+      setCooldownMsLeft(remaining);
+      if (remaining <= 0) {
+        clearInterval(id);
+      }
+    }, 1000);
+    return () => clearInterval(id);
+  }, [lastVerificationSentAt]);
+
+  const evaluateVerificationStatus = async (user) => {
+    if (!user) {
+      setNeedsVerification(false);
+      setVerificationLoading(false);
+      setVerificationChecked(true);
+      return false;
+    }
+    setVerificationLoading(true);
+    try {
+      try {
+        await user.reload();
+      } catch (reloadErr) {
+        console.warn("CustomerPortal: failed to reload user for verification check:", reloadErr);
+      }
+      let needs = !user.emailVerified;
+      try {
+        const snap = await getDoc(doc(db, "users", user.uid));
+        if (snap.exists()) {
+          const data = snap.data() || {};
+          if (data.emailVerified === true) needs = false;
+          if (data.emailVerified === false) needs = true;
+          if (data.requireEmailReverify === true) needs = true;
+          if (user.emailVerified && data.emailVerified !== true) {
+            await updateDoc(doc(db, "users", user.uid), {
+              emailVerified: true,
+              requireEmailReverify: false,
+            });
+          }
+        } else if (user.emailVerified) {
+          await updateDoc(doc(db, "users", user.uid), {
+            emailVerified: true,
+            requireEmailReverify: false,
+          });
+        }
+      } catch (docErr) {
+        if (docErr?.code === "permission-denied") {
+          // Read/write may be blocked by security rules; keep using auth state as source of truth.
+          if (!verificationSyncPermissionWarned) {
+            console.info("CustomerPortal: verification doc sync skipped (permission-denied)");
+            verificationSyncPermissionWarned = true;
+          }
+        } else {
+          console.warn("CustomerPortal: verification doc sync failed:", docErr);
+        }
+      }
+      setNeedsVerification(needs);
+      if (!needs) setVerificationStatus("");
+      setVerificationChecked(true);
+      return needs;
+    } finally {
+      setVerificationLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      setCurrentUser(user);
+      setVerificationChecked(false);
+      if (!user) {
+        setNeedsVerification(false);
+        setVerificationLoading(false);
+        return;
+      }
+      await evaluateVerificationStatus(user);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  const handleResendVerification = async () => {
+    if (!currentUser) return;
+    const remaining = cooldownMsLeft;
+    if (remaining > 0) {
+      const seconds = Math.ceil(remaining / 1000);
+      setVerificationStatus(`Please wait ${seconds}s before requesting another verification email.`);
+      return;
+    }
+    setResendingVerification(true);
+    setVerificationStatus("");
+    try {
+      const callable = httpsCallable(functions, "sendVerificationEmailCustom");
+      await callable({ redirectUrl: verificationRedirectUrl });
+      setVerificationStatus(`Verification email sent to ${currentUser.email}.`);
+      const now = Date.now();
+      setLastVerificationSentAt(now);
+      setCooldownMsLeft(RESEND_COOLDOWN_MS);
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("sodtfVerificationLastSentAt", String(now));
+      }
+    } catch (err) {
+      console.error("CustomerPortal: custom verification send failed:", err);
+      try {
+        await sendEmailVerification(currentUser, {
+          url: verificationRedirectUrl,
+          handleCodeInApp: true,
+        });
+        setVerificationStatus(`Verification email sent to ${currentUser.email}.`);
+        const now = Date.now();
+        setLastVerificationSentAt(now);
+        setCooldownMsLeft(RESEND_COOLDOWN_MS);
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem("sodtfVerificationLastSentAt", String(now));
+        }
+      } catch (fallbackErr) {
+        console.error("CustomerPortal: fallback verification send failed:", fallbackErr);
+        setVerificationStatus(
+          fallbackErr?.message || "Unable to send verification email right now."
+        );
+      }
+    } finally {
+      setResendingVerification(false);
+    }
+  };
+
+  const handleCheckVerified = async () => {
+    if (!currentUser) return;
+    setVerificationLoading(true);
+    setVerificationStatus("");
+    try {
+      try {
+        await currentUser.reload();
+      } catch (reloadErr) {
+        console.warn("CustomerPortal: reload before verification check failed:", reloadErr);
+      }
+
+      if (currentUser.emailVerified) {
+        try {
+          const markVerified = httpsCallable(functions, "markEmailVerified");
+          await markVerified();
+        } catch (fnErr) {
+          console.warn("CustomerPortal: markEmailVerified callable failed:", fnErr);
+          try {
+            await updateDoc(doc(db, "users", currentUser.uid), {
+              emailVerified: true,
+              requireEmailReverify: false,
+            });
+          } catch (fallbackErr) {
+            console.warn("CustomerPortal: fallback verification sync failed:", fallbackErr);
+          }
+        }
+        setNeedsVerification(false);
+        setVerificationStatus("Thanks! Your email is verified.");
+        return;
+      }
+
+      const stillNeeds = await evaluateVerificationStatus(currentUser);
+      if (stillNeeds) {
+        setVerificationStatus(
+          "We haven't detected verification yet. Please click the email link, then hit “I verified” again."
+        );
+      } else {
+        setVerificationStatus("Thanks! Your email is verified.");
+      }
+    } finally {
+      setVerificationLoading(false);
+    }
+  };
 
   const loadRecentImages = async (uid) => {
     const storage = getStorage();
@@ -362,6 +571,61 @@ function App() {
             >
               Dismiss
             </Button>
+          </Paper>
+        </Box>
+      )}
+      {currentUser && verificationChecked && needsVerification && (
+        <Box sx={{
+          position: 'fixed',
+          inset: 0,
+          backgroundColor: 'rgba(15,23,42,0.65)',
+          zIndex: 1500,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          px: 2,
+        }}>
+          <Paper elevation={10} sx={{ maxWidth: 500, width: '100%', p: 3, borderRadius: 3 }}>
+            <Typography variant="h5" sx={{ fontWeight: 700, mb: 1 }}>
+              Verify your email
+            </Typography>
+            <Typography sx={{ color: 'text.secondary', mb: 2 }}>
+              For your security, please verify <strong>{currentUser.email}</strong> before using the DTF Sheet Builder. If you don't see the email, check your junk/spam folder.
+            </Typography>
+            {verificationStatus ? (
+              <Typography sx={{ mb: 2, color: '#1f2a12' }}>
+                {verificationStatus}
+              </Typography>
+            ) : null}
+            <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', justifyContent: 'center' }}>
+
+              <Button
+                variant="outlined"
+                onClick={handleResendVerification}
+                disabled={resendingVerification || cooldownMsLeft > 0}
+                sx={{ border: '2px solid #94C940', color: '#4f5a38' }}
+              >
+                {resendingVerification
+                  ? "Sending…"
+                  : cooldownMsLeft > 0
+                  ? `Wait ${Math.ceil(cooldownMsLeft / 1000)}s`
+                  : "Resend email"}
+              </Button>
+              <Button
+                variant="contained"
+                onClick={handleCheckVerified}
+                disabled={verificationLoading}
+                sx={{ backgroundColor: '#94C940', '&:hover': { backgroundColor: '#86b532' } }}
+              >
+                I verified
+              </Button>
+            </Box>
+            <Typography sx={{ mt: 3, color: 'text.secondary', fontSize: 13, textAlign: 'center' }}>
+              If you experience issues, please contact{" "}
+              <a href="mailto:cs@seeourdesigns.com" style={{ color: "#94C940", fontWeight: 600 }}>
+                cs@seeourdesigns.com
+              </a>.
+            </Typography>
           </Paper>
         </Box>
       )}

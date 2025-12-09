@@ -65,4 +65,44 @@ const sendOrderCompletionEmail = async ({ to, orderId }) => {
   }
 };
 
-module.exports = { sendOrderConfirmationEmail, sendOrderCompletionEmail };
+const sendEmailVerificationEmail = async ({
+  to,
+  displayName,
+  verificationLink,
+  subject = "Verify your SODTF account",
+  from = "cs@seeourdesigns.com",
+}) => {
+  try {
+    const safeName = (displayName || '').replace(/[<>]/g, '');
+    const html = `
+      <div style="font-family: Arial, sans-serif; padding: 20px; max-width: 640px; background-color: #f9f9f9; border-radius: 6px;">
+        <h2 style="color: #333;">Verify your email${safeName ? `, ${safeName}` : ''}</h2>
+        <p style="color: #555;">Tap the button below to confirm your SODTF account.</p>
+        <p style="text-align: center; margin: 24px 0;">
+          <a href="${verificationLink}" style="display: inline-block; padding: 12px 24px; background-color: #a7c667; color: #fff; border-radius: 8px; text-decoration: none; font-weight: bold;">
+            Verify Email
+          </a>
+        </p>
+
+        <p style="font-size: 12px; color: #bbb;">If you did not request this, you can ignore this email.</p>
+      </div>
+    `;
+    const emailPayload = {
+      to: Array.isArray(to) ? to : [to],
+      message: {
+        subject,
+        html,
+      },
+    };
+    if (from) {
+      emailPayload.from = from;
+    }
+    const emailRef = await db.collection('mail').add(emailPayload);
+    console.log('✅ Verification email queued:', emailRef.id);
+  } catch (error) {
+    console.error(`❌ Failed to queue verification email for ${to}:`, error);
+    throw error;
+  }
+};
+
+module.exports = { sendOrderConfirmationEmail, sendOrderCompletionEmail, sendEmailVerificationEmail };

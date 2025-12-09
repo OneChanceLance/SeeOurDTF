@@ -64,7 +64,30 @@ service cloud.firestore {
     match /users/{userId} {
       allow read: if isSelf(userId) || isStaff();
       allow create: if isStaff() || (isSelf(userId) && userSelfCreateAllowed());
-      allow update, delete: if isStaff();
+      function selfVerificationUpdateAllowed() {
+        let diff = resource.data.diff(request.resource.data);
+        let allowed = ["emailVerified", "requireEmailReverify"];
+        return diff.changedKeys().hasOnly(allowed) &&
+          diff.createdKeys().hasOnly(allowed) &&
+          diff.deletedKeys().hasOnly([]) &&
+          (
+            !diff.createdKeys().hasAny(["emailVerified"]) &&
+            !diff.changedKeys().hasAny(["emailVerified"]) ||
+            request.resource.data.emailVerified is bool
+          ) &&
+          (
+            !diff.createdKeys().hasAny(["requireEmailReverify"]) &&
+            !diff.changedKeys().hasAny(["requireEmailReverify"]) ||
+            request.resource.data.requireEmailReverify is bool
+          );
+      }
+      allow update: if isStaff() || (isSelf(userId) && selfVerificationUpdateAllowed());
+      allow delete: if isStaff();
+    }
+
+       match /shirtLabOrders/{orderId} {
+    allow read: if isStaff() || (signedIn() && resource.data.customerId == request.auth.uid);
+      allow create, update, delete: if true;
     }
 
     match /orders/{orderId} {
