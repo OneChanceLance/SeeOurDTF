@@ -52,7 +52,7 @@ const { findFreshbooksClientIdForUser } = require("./utils/clientSearch");
 const FRESHBOOKS_ACCOUNT_ID = defineSecret("FRESHBOOKS_ACCOUNT_ID");
 
 // ————————————————————————————————————————————————————————————————
-// Chewy‑style order email with "Items Shipped" section
+// Order placed email – aligned with Checkout preview
 function buildChewyStyleConfirmation({
   brand = 'See Our Designs',
   logoText = 'See Our Designs',
@@ -62,74 +62,286 @@ function buildChewyStyleConfirmation({
   amountPaid,
   paymentTerms,
   items = [], // [{name, file, widthIn, heightIn, quantity, price}]
-  trackUrl
+  trackUrl,
+  userData,
 } = {}) {
-  const money = (n) => (typeof n === 'number' ? `$${n.toFixed(2)}` : (n ? `$${Number(n).toFixed(2)}` : '—'));
-  const rowsHtml = items.map(it => {
-    const hasImg = it.file && (it.file.startsWith('http://') || it.file.startsWith('https://'));
-    const dims = (it.widthIn && it.heightIn) ? `${Number(it.widthIn).toFixed(2)}in × ${Number(it.heightIn).toFixed(2)}in` : '—';
-    const qty = (it.quantity != null) ? String(it.quantity) : '1';
-    const price = (it.price != null) ? money(it.price) : '—';
+  const organizationName = (userData?.freshbooksClientId?.organization || '').trim();
+  const personalName = [
+    userData?.firstName || '',
+    userData?.lastName || '',
+  ].filter(Boolean).join(' ').trim();
+  const customerName = organizationName || personalName || 'Customer';
+
+  const orderDate = new Date().toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+
+  const fullOrderId = orderId || '';
+  const displayOrderNumber = fullOrderId ? String(fullOrderId).slice(0, 8) : '—';
+  const orderUrl = trackUrl ||
+    (fullOrderId
+      ? `https://www.sodtf.com/profile/orders/${encodeURIComponent(fullOrderId)}`
+      : 'https://sodtf.com/profile/orders');
+
+  const numericSubtotal = typeof subtotal === 'number' ? subtotal : 0;
+  const numericTotal = typeof total === 'number' ? total : numericSubtotal;
+  const processing = Math.max(0, numericTotal - numericSubtotal);
+
+  const formatMoney = (n) => `$${(Number(n) || 0).toFixed(2)}`;
+
+  const subtotalValue = formatMoney(numericSubtotal);
+  const processingValue = formatMoney(processing);
+  const totalValue = formatMoney(numericTotal);
+
+  const rowsHtml = items.map((it, index) => {
+    const name = it.name || `Artwork ${index + 1}`;
+    const widthIn = Number(it.widthIn) || 0;
+    const heightIn = Number(it.heightIn) || 0;
+    const quantity = Math.max(1, Number(it.quantity) || 1);
+    const variant = (widthIn && heightIn)
+      ? `${widthIn.toFixed(2)}" × ${heightIn.toFixed(2)}"`
+      : '';
+    const sideDescription = 'DTF transfer';
+    const lineAmount = typeof it.price === 'number' ? it.price : 0;
+    const lineTotal = formatMoney(lineAmount);
+
     return `
-      <tr>
-        <td style="padding:16px 0;border-bottom:1px solid #eef1f6;">
-          <div style="display:flex;gap:12px;align-items:center;">
-            ${hasImg ? `<img src="${it.file}" width="64" height="64" style="display:block;border-radius:8px;border:1px solid #e5e9f2;object-fit:cover;" alt="item"/>` : `<div style=\"width:64px;height:64px;border-radius:8px;border:1px solid #e5e9f2;background:#fafbff;display:flex;align-items:center;justify-content:center;font-size:12px;color:#9aa3b2;\">No Image</div>`}
-            <div>
-              <div style="font-size:14px;color:#111827;font-weight:600;line-height:1.35;">${it.name || 'Artwork'}</div>
-              <div style="font-size:12px;color:#6b7280;margin-top:2px;">${dims}</div>
-            </div>
-          </div>
-        </td>
-        <td style="padding:16px 0;border-bottom:1px solid #eef1f6;text-align:center;font-size:13px;color:#111827;">${qty}</td>
-        <td style="padding:16px 0;border-bottom:1px solid #eef1f6;text-align:right;font-size:13px;color:#111827;font-weight:600;">${price}</td>
-      </tr>`;
+                        <tr>
+                          <td style="padding:10px 12px; font-size:13px; color:#111827; border-bottom:1px solid #f3f4f6;">
+                            <div style="font-weight:500;">${name}</div>
+                            <div style="font-size:12px; color:#6b7280; margin-top:2px;">
+                              ${variant || ''}${variant ? ' · ' : ''}${sideDescription}
+                            </div>
+                          </td>
+                          <td align="center" style="padding:10px 8px; font-size:13px; color:#374151; border-bottom:1px solid #f3f4f6;">
+                            ${quantity}
+                          </td>
+                          <td align="right" style="padding:10px 12px; font-size:13px; color:#111827; font-weight:500; border-bottom:1px solid #f3f4f6;">
+                            ${lineTotal}
+                          </td>
+                        </tr>`;
   }).join('');
 
   return `
-  <div style="background:#f6f8fc;padding:28px 16px;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1e293b;">
-    <div style="max-width:720px;margin:0 auto;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 10px 28px rgba(2,6,23,.06)">
-      <div style="padding:28px 20px 12px 20px;text-align:center;">
-        <div style="font-weight:800;font-size:22px;letter-spacing:.2px;">${logoText}</div>
-        <h1 style="margin:10px 0 0 0;font-size:24px;line-height:1.2;color:#0f172a;">Your order is on its way.</h1>
-      </div>
-      <div style="text-align:center;padding:8px 20px 20px 20px;">
-        <a href="${trackUrl || `https://sodtf.com/orders/${encodeURIComponent(orderId || '')}`}" style="display:inline-block;padding:12px 18px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-weight:700;font-size:14px;">TRACK YOUR ORDER</a>
-        <div style="margin-top:10px;font-size:12px;color:#64748b;">Please allow time for status to update.</div>
-      </div>
-
-      <div style="display:flex;gap:12px;padding:16px 20px 0 20px;">
-        <div style="flex:1;border:1px solid #e5e9f2;border-radius:10px;padding:12px;">
-          <div style="font-size:12px;color:#64748b;font-weight:700;">SUMMARY</div>
-          <div style="margin-top:8px;font-size:13px;color:#0f172a;display:grid;grid-template-columns:110px 1fr;row-gap:6px;">
-            <div style="color:#64748b;">Order #:</div><div>${orderId || '—'}</div>
-            <div style="color:#64748b;">Terms:</div><div>${paymentTerms || 'Paid'}</div>
-            <div style="color:#64748b;">Subtotal:</div><div>${money(subtotal)}</div>
-            <div style="color:#64748b;">Amount Paid:</div><div>${money(amountPaid)}</div>
-            <div style="color:#64748b;">Order Total:</div><div style="font-weight:700;">${money(total)}</div>
-          </div>
-        </div>
-      </div>
-
-      <div style="padding:16px 20px 6px 20px;font-size:12px;color:#64748b;font-weight:700;">ITEMS SHIPPED</div>
-      <div style="padding:0 20px 16px 20px;">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">
-          <thead>
+      <!DOCTYPE html>
+<html lang="en" style="margin:0; padding:0;">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Order Placed – See Our Designs</title>
+  </head>
+  <body style="margin:0; padding:0; background:#f1f2f6;">
+    <!-- Full-width background wrapper -->
+    <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background:#f1f2f6; padding:32px 12px;">
+      <tr>
+        <td align="center">
+          <!-- Main container -->
+          <table width="640" border="0" cellspacing="0" cellpadding="0" style="max-width:640px; width:100%; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+            
+            <!-- Top logo / header -->
             <tr>
-              <th style="text-align:left;font-size:12px;color:#64748b;padding:8px 0;font-weight:700;">ITEM</th>
-              <th style="text-align:center;font-size:12px;color:#64748b;padding:8px 0;font-weight:700;width:80px;">QTY</th>
-              <th style="text-align:right;font-size:12px;color:#64748b;padding:8px 0;font-weight:700;width:120px;">PRICE</th>
+              <td style="padding:0 0 20px 0;" align="center">
+                <img src="https://www.sodtf.com/logo2.png" alt="See Our Designs" style="max-width:100px; height:auto; display:block;" />
+              </td>
             </tr>
-          </thead>
-          <tbody>
-            ${rowsHtml}
-          </tbody>
-        </table>
-      </div>
 
-      <div style="padding:4px 20px 22px 20px;text-align:center;font-size:12px;color:#94a3b8;border-top:1px solid #eef1f6;">© ${new Date().getFullYear()} ${brand}. All rights reserved.</div>
-    </div>
-  </div>`;
+            <!-- Card -->
+            <tr>
+              <td>
+                <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background:#ffffff; border-radius:14px; border:1px solid #d8dbe2; box-shadow:0 8px 20px rgba(15,23,42,0.08); overflow:hidden;">
+                  
+                  <!-- Status strip -->
+                  <tr>
+                    <td style="background: linear-gradient(90deg, rgb(148,201,64), rgb(121,165,52)); padding:10px 20px; color:#e5e7eb; font-size:11px; letter-spacing:0.12em; text-transform:uppercase;">
+                      <span style="opacity:0.8;">Order Status</span>
+                      <span style="float:right; background:rgb(90, 104, 114); padding:3px 10px; border-radius:999px; font-weight:500; font-size:11px;">
+                        Placed
+                      </span>
+                    </td>
+                  </tr>
+
+                  <!-- Main content -->
+                  <tr>
+                    <td style="padding:28px 28px 24px 28px;">
+                      
+                      <!-- Greeting + info -->
+                      <h1 style="margin:0 0 8px 0; font-size:22px; color:rgb(90, 104, 114); font-weight:650;">
+                        Thanks for your order, ${customerName}!
+                      </h1>
+                      <p style="margin:0 0 6px 0; font-size:13px; color:#6b7280; text-transform:uppercase; letter-spacing:0.11em;">
+                        Order <span style="font-weight:600; color:rgb(90, 104, 114);">#${displayOrderNumber}</span> · Placed on ${orderDate}
+                      </p>
+
+                      <p style="margin:16px 0 20px 0; font-size:14px; line-height:1.7; color:#4b5563;">
+                        We’ve received your DTF order and it’s been added to our production queue. 
+                        You’ll receive another email as soon as your order is ready for in-person pickup at our store.
+                      </p>
+
+                      <!-- Order timeline -->
+                      <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin:20px 0 24px 0;">
+                        <tr>
+                          <td style="font-size:11px; color:#6b7280; text-transform:uppercase; letter-spacing:0.14em; padding-bottom:6px;">
+                            Order Timeline
+                          </td>
+                        </tr>
+                        <tr>
+                          <td>
+                            <!-- Progress bar (partially filled for "Placed") -->
+                            <div style="width:100%; background:#e5e7eb; border-radius:999px; height:6px; overflow:hidden; margin-bottom:6px;">
+                              <div style="width:33.33%; height:6px; border-radius:999px; background:linear-gradient(90deg,rgb(90, 104, 114),rgb(148, 201, 64));"></div>
+                            </div>
+
+                            <!-- Step labels -->
+                            <table width="100%" border="0" cellspacing="0" cellpadding="0">
+                              <tr>
+                                <td width="33.33%" align="left" style="font-size:11px; color:rgb(90, 104, 114); font-weight:600;">
+                                  Placed
+                                </td>
+                                <td width="33.33%" align="center" style="font-size:11px; color:#9ca3af; font-weight:600;">
+                                  In Production
+                                </td>
+                                <td width="33.33%" align="right" style="font-size:11px; color:#9ca3af; font-weight:600;">
+                                  Ready for Pickup
+                                </td>
+                              </tr>
+                            </table>
+                          </td>
+                        </tr>
+                      </table>
+
+                      <!-- Call to action -->
+                      <table border="0" cellspacing="0" cellpadding="0" style="margin:0 0 24px 0;">
+                        <tr>
+                          <td>
+                            <a href="${orderUrl}" 
+                               style="display:inline-block; background:rgb(90, 104, 114); color:#ffffff; font-size:14px; font-weight:600; text-decoration:none; padding:10px 22px; border-radius:999px; border:1px solid rgb(90, 104, 114);">
+                              View Your Order
+                            </a>
+                          </td>
+                        </tr>
+                      </table>
+
+                      <!-- Divider -->
+                      <hr style="border:none; border-top:1px solid #e5e7eb; margin:16px 0 20px 0;" />
+
+                      <!-- Order details header -->
+                      <p style="margin:0 0 10px 0; font-size:12px; color:#6b7280; letter-spacing:0.16em; text-transform:uppercase;">
+                        Order Summary
+                      </p>
+
+                      <!-- Order details block -->
+                      <table width="100%" border="0" cellspacing="0" cellpadding="0" style="border-collapse:collapse; margin-bottom:12px;">
+                        <tr>
+                          <td style="font-size:13px; color:#374151; padding:4px 0; width:40%;">Order number</td>
+                          <td style="font-size:13px; color:#111827; padding:4px 0; text-align:right; font-weight:500;">
+                            #${displayOrderNumber}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td style="font-size:13px; color:#374151; padding:4px 0;">Order date</td>
+                          <td style="font-size:13px; color:#111827; padding:4px 0; text-align:right; font-weight:500;">
+                            ${orderDate}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td style="font-size:13px; color:#374151; padding:4px 0;">Customer</td>
+                          <td style="font-size:13px; color:#111827; padding:4px 0; text-align:right; font-weight:500;">
+                            ${customerName}
+                          </td>
+                        </tr>
+                      </table>
+
+                      <!-- Items table -->
+                      <table width="100%" border="0" cellspacing="0" cellpadding="0" style="border-collapse:collapse; margin:12px 0 18px 0; border:1px solid #e5e7eb; border-radius:10px; overflow:hidden;">
+                        <tr style="background:#f9fafb;">
+                          <th align="left" style="padding:10px 12px; font-size:12px; color:#6b7280; text-transform:uppercase; letter-spacing:0.12em; border-bottom:1px solid #e5e7eb;">
+                            Item
+                          </th>
+                          <th align="center" style="padding:10px 8px; font-size:12px; color:#6b7280; text-transform:uppercase; letter-spacing:0.12em; border-bottom:1px solid #e5e7eb;">
+                            Qty
+                          </th>
+                          <th align="right" style="padding:10px 12px; font-size:12px; color:#6b7280; text-transform:uppercase; letter-spacing:0.12em; border-bottom:1px solid #e5e7eb;">
+                            Total
+                          </th>
+                        </tr>
+
+                        ${rowsHtml}
+
+                      </table>
+
+                      <!-- Totals -->
+                      <table width="100%" border="0" cellspacing="0" cellpadding="0" style="border-collapse:collapse; margin-bottom:18px;">
+                        <tr>
+                          <td style="font-size:13px; color:#6b7280; padding:2px 0;">Subtotal</td>
+                          <td style="font-size:13px; color:#111827; padding:2px 0; text-align:right;">${subtotalValue}</td>
+                        </tr>
+                        <tr>
+                          <td style="font-size:13px; color:#6b7280; padding:2px 0;">Processing</td>
+                          <td style="font-size:13px; color:#111827; padding:2px 0; text-align:right;">${processingValue}</td>
+                        </tr>
+                        <tr>
+                          <td style="font-size:13px; color:#111827; padding:8px 0; font-weight:600; border-top:1px solid #e5e7eb;">
+                            Total
+                          </td>
+                          <td style="font-size:16px; color:#111827; padding:8px 0; text-align:right; font-weight:700; border-top:1px solid #e5e7eb;">
+                            ${totalValue}
+                          </td>
+                        </tr>
+                      </table>
+                     
+                      <!-- Info box -->
+                      <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin:18px 0 0 0;">
+                        <tr>
+                          <td style="background:#f9fafb; border-radius:10px; border:1px solid #e5e7eb; padding:14px 14px 12px 14px;">
+                            <p style="margin:0 0 4px 0; font-size:13px; color:#111827; font-weight:600;">
+                              Need help with your order?
+                            </p>
+                            <p style="margin:0; font-size:13px; color:#4b5563; line-height:1.6;">
+                              Just reply to this email or contact us at 
+                              <a href="mailto:cs@seeourdesigns.com" style="color:#111827; font-weight:600; text-decoration:none;">
+                                cs@seeourdesigns.com
+                              </a>.  
+                              Please include your order number so we can assist you faster.
+                            </p>
+                          </td>
+                        </tr>
+                      </table>
+
+                    </td>
+                  </tr>
+
+                  <!-- Footer strip inside card -->
+                  <tr>
+                    <td style="padding:12px 20px 16px 20px; background:#f9fafb; border-top:1px solid #e5e7eb;">
+                      <p style="margin:0; font-size:11px; color:#9ca3af; text-align:center; line-height:1.6;">
+                        © ${new Date().getFullYear()} See Our Designs · Troy, Michigan<br/>
+                      </p>
+                    </td>
+                  </tr>
+
+                </table>
+              </td>
+            </tr>
+
+            <!-- Global footer -->
+            <tr>
+              <td style="padding-top:16px;">
+                <p style="margin:0; font-size:11px; color:#9ca3af; text-align:center; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                  You’re receiving this email because you placed an order with See Our Designs.  
+                  If this wasn’t you, please contact 
+                  <a href="mailto:cs@seeourdesigns.com" style="color:#6b7280; text-decoration:underline;">support</a>.
+                </p>
+              </td>
+            </tr>
+
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>
+  `;
 }
 // ————————————————————————————————————————————————————————————————
 // HTML Email Builder — Professional, responsive, and on‑brand
@@ -584,37 +796,40 @@ exports.submitOrder = onRequest(
               userData?.freshbooksClientId?.id || userData?.freshbooksClientId;
 
             if (!customerId || isNaN(Number(customerId))) {
-              throw new Error(`Invalid FreshBooks customer ID for user ${userId}: ${customerId}`);
+              console.warn(
+                `⚠️ Net 30: invalid or missing FreshBooks customer ID for user ${userId}:`,
+                customerId
+              );
+            } else {
+              // 🧾 Create temporary FreshBooks invoice and attach PDF to Firestore order
+              console.log("🧾 Creating temporary FreshBooks invoice for Net 30 order...");
+              const invoiceId = await createTemporaryInvoice({
+                pictures,
+                customerId,
+                userId,
+                freshbooksToken,
+                freshbooksAccountId: FRESHBOOKS_ACCOUNT_ID.value(),
+                rate,
+                paymentType: paymentTerms
+              });
+
+              console.log(`📄 Temporary invoice created with ID: ${invoiceId}`);
+
+              // 📥 Get PDF URL
+              const pdfUrl = await getFreshBooksInvoicePdfUrl(
+                invoiceId,
+                userId,
+                freshbooksToken,
+                FRESHBOOKS_ACCOUNT_ID.value()
+              );
+
+              console.log("📎 Attaching temporary invoice PDF to order...");
+              await db.collection("orders").doc(orderId).update({ invoice: { pdfUrl } });
+
+              // 🗑️ Delete the FreshBooks invoice
+              await deleteFreshBooksInvoice(invoiceId, freshbooksToken, FRESHBOOKS_ACCOUNT_ID.value());
+              console.log(`🗑️ Temporary FreshBooks invoice ${invoiceId} deleted`);
             }
-
-            // 🧾 Create temporary FreshBooks invoice and attach PDF to Firestore order
-            console.log("🧾 Creating temporary FreshBooks invoice for Net 30 order...");
-            const invoiceId = await createTemporaryInvoice({
-              pictures,
-              customerId,
-              userId,
-              freshbooksToken,
-              freshbooksAccountId: FRESHBOOKS_ACCOUNT_ID.value(),
-              rate,
-              paymentType: paymentTerms
-            });
-
-            console.log(`📄 Temporary invoice created with ID: ${invoiceId}`);
-
-            // 📥 Get PDF URL
-            const pdfUrl = await getFreshBooksInvoicePdfUrl(
-              invoiceId,
-              userId,
-              freshbooksToken,
-              FRESHBOOKS_ACCOUNT_ID.value()
-            );
-
-            console.log("📎 Attaching temporary invoice PDF to order...");
-            await db.collection("orders").doc(orderId).update({ invoice: { pdfUrl } });
-
-            // 🗑️ Delete the FreshBooks invoice
-            await deleteFreshBooksInvoice(invoiceId, freshbooksToken, FRESHBOOKS_ACCOUNT_ID.value());
-            console.log(`🗑️ Temporary FreshBooks invoice ${invoiceId} deleted`);
 
           } catch (err) {
             console.error("❌ Failed Net 30 stacking or temp invoice process:", err);
@@ -688,6 +903,8 @@ exports.submitOrder = onRequest(
               });
             console.log("📎 Invoice URL attached to Firestore order");
             try {
+              const userDoc = await db.collection('users').doc(userId).get();
+              const userData = userDoc.exists ? userDoc.data() : null;
               const itemsForEmail = (Array.isArray(picturesForOrder) && picturesForOrder.length ? picturesForOrder : Array.isArray(pictures) ? pictures : [])
                 .map(p => ({
                   name: p.name || 'Artwork',
@@ -704,10 +921,10 @@ exports.submitOrder = onRequest(
                 subtotal,
                 amountPaid,
                 items: itemsForEmail,
-                trackUrl: `https://sodtf.com/profile/orders/${encodeURIComponent(orderId)}`
+                trackUrl: `https://www.sodtf.com/profile/orders/${encodeURIComponent(orderId)}`,
+                userData,
               });
-              const userDoc = await db.collection('users').doc(userId).get();
-              const fallbackEmail = userDoc.exists ? (userDoc.data().email || '') : '';
+              const fallbackEmail = userData ? (userData.email || '') : '';
               const toEmail = clientEmail || fallbackEmail;
               if (toEmail) {
                 await sendOrderConfirmationEmail({
@@ -778,7 +995,8 @@ exports.submitOrder = onRequest(
         if (!EFFECTIVE_TEST_MODE && isNet30) {
           try {
             const userDoc = await db.collection('users').doc(userId).get();
-            const email = userDoc.exists ? (userDoc.data().email || '') : '';
+            const userData = userDoc.exists ? userDoc.data() : null;
+            const email = userData ? (userData.email || '') : '';
             if (email && !((await db.collection('orders').doc(orderId).get()).data() || {}).confirmationEmailSent) {
               const itemsForEmail = (Array.isArray(picturesForOrder) && picturesForOrder.length ? picturesForOrder : Array.isArray(pictures) ? pictures : [])
                 .map(p => ({
@@ -796,7 +1014,8 @@ exports.submitOrder = onRequest(
                 subtotal,
                 amountPaid,
                 items: itemsForEmail,
-                trackUrl: `https://www.sodtf.com/profile/orders/${encodeURIComponent(orderId)}`
+                trackUrl: `https://www.sodtf.com/profile/orders/${encodeURIComponent(orderId)}`,
+                userData,
               });
               await sendOrderConfirmationEmail({ to: email, subject: 'Your Order with See Our Designs is Confirmed!', html: confirmationHtml });
               await db.collection('orders').doc(orderId).update({ confirmationEmailSent: true });

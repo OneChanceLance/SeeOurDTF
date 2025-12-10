@@ -33,14 +33,18 @@ const SUBMIT_ORDER_ENDPOINT = USE_EMULATORS && FUNCTIONS_BASE_URL
   ? `${FUNCTIONS_BASE_URL}/submitOrder`
   : SUBMIT_ORDER_BASE_URL;
 
-const PAYMENT_INTENT_ENDPOINTS = Array.from(new Set([
-  PAYMENT_INTENT_ENDPOINT,
-  REMOTE_PAYMENT_INTENT_URL,
-]));
-const SUBMIT_ORDER_ENDPOINTS = Array.from(new Set([
-  SUBMIT_ORDER_ENDPOINT,
-  REMOTE_SUBMIT_ORDER_URL,
-]));
+const PAYMENT_INTENT_ENDPOINTS = USE_EMULATORS
+  ? [PAYMENT_INTENT_ENDPOINT]
+  : Array.from(new Set([
+    PAYMENT_INTENT_ENDPOINT,
+    REMOTE_PAYMENT_INTENT_URL,
+  ]));
+const SUBMIT_ORDER_ENDPOINTS = USE_EMULATORS
+  ? [SUBMIT_ORDER_ENDPOINT]
+  : Array.from(new Set([
+    SUBMIT_ORDER_ENDPOINT,
+    REMOTE_SUBMIT_ORDER_URL,
+  ]));
 
 // ---- IndexedDB helpers for large checkout payloads ----
 function openCheckoutDb() {
@@ -1360,20 +1364,45 @@ const Checkout = () => {
         createdAt: new Date().toISOString(),
         idToken: token,
       };
-      const orderRes = await fetch(process.env.REACT_APP_SUBMIT_ORDER_URL, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(STRIPE_TEST_MODE ? { 'X-Stripe-Test-Mode': 'true' } : {}),
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify(orderPayload)
-      });
-      if (!orderRes.ok) throw { code: 'ORDER_SUBMIT_FAILED', message: 'Failed to submit order' };
-      // Parse returned order id if present
-      const orderJson = await orderRes.json().catch(() => null);
-      if (orderJson && orderJson.orderId) {
-        setCreatedOrderId(orderJson.orderId);
+      let submitSuccess = false;
+      let lastSubmitError = null;
+      let orderJson = null;
+      for (const endpoint of SUBMIT_ORDER_ENDPOINTS) {
+        if (!token && endpoint === REMOTE_SUBMIT_ORDER_URL && STRIPE_TEST_MODE) {
+          continue;
+        }
+        try {
+          const headers = {
+            'Content-Type': 'application/json',
+          };
+          if (STRIPE_TEST_MODE && endpoint !== REMOTE_SUBMIT_ORDER_URL) {
+            headers['X-Stripe-Test-Mode'] = 'true';
+          }
+          if (token) {
+            headers.Authorization = `Bearer ${token}`;
+          }
+          const orderRes = await fetch(endpoint, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(orderPayload),
+          });
+          if (!orderRes.ok) {
+            const text = await orderRes.text();
+            throw new Error(text || `HTTP ${orderRes.status}`);
+          }
+          orderJson = await orderRes.json().catch(() => null);
+          if (orderJson && orderJson.orderId) {
+            setCreatedOrderId(orderJson.orderId);
+          }
+          submitSuccess = true;
+          break;
+        } catch (err) {
+          lastSubmitError = err;
+          console.warn('Submit order (Stripe) request failed for', endpoint, err);
+        }
+      }
+      if (!submitSuccess) {
+        throw lastSubmitError || { code: 'ORDER_SUBMIT_FAILED', message: 'Failed to submit order' };
       }
       // Fire Google Analytics purchase event
       gtag('event', 'purchase', {
