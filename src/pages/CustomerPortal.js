@@ -126,7 +126,7 @@ const resolveVerificationRedirectUrl = () => {
   if (typeof window !== "undefined" && window.location?.origin) {
     return `${window.location.origin}/verify-email`;
   }
-  return "https://seeourdesigns.com/verify-email";
+  return "https://sodtf.com/verify-email";
 };
 
 
@@ -608,8 +608,8 @@ function App() {
                 {resendingVerification
                   ? "Sending…"
                   : cooldownMsLeft > 0
-                  ? `Wait ${Math.ceil(cooldownMsLeft / 1000)}s`
-                  : "Resend email"}
+                    ? `Wait ${Math.ceil(cooldownMsLeft / 1000)}s`
+                    : "Resend email"}
               </Button>
               <Button
                 variant="contained"

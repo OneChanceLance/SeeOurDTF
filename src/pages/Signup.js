@@ -71,7 +71,7 @@ const resolveVerificationRedirectUrl = () => {
   if (typeof window !== 'undefined' && window.location?.origin) {
     return `${window.location.origin}/verify-email`;
   }
-  return 'https://seeourdesigns.com/verify-email';
+  return 'https://sodtf.com/verify-email';
 };
 
 function Signup() {
