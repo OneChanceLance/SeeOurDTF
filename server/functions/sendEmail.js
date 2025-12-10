@@ -185,7 +185,7 @@ const sendOrderCompletionEmail = async ({ to, orderId }) => {
             <!-- Top logo / header -->
             <tr>
               <td style="padding:0 0 20px 0;" align="center">
-                <img src="https://www.sodtf.com/logo2.png" alt="See Our Designs" style="max-width:100px; height:auto; display:block;" />
+                <img src="https://www.sodtf.com/static/media/sodtf%20logo%20dark%20stacked.31c245b9a577db207ca1.png" alt="See Our Designs" style="max-width:150px; height:auto; display:block;" />
               </td>
             </tr>
 
@@ -419,18 +419,140 @@ const sendEmailVerificationEmail = async ({
 }) => {
   try {
     const safeName = (displayName || '').replace(/[<>]/g, '');
+    const greetingName = safeName || 'there';
     const html = `
-      <div style="font-family: Arial, sans-serif; padding: 20px; max-width: 640px; background-color: #f9f9f9; border-radius: 6px;">
-        <h2 style="color: #333;">Verify your email${safeName ? `, ${safeName}` : ''}</h2>
-        <p style="color: #555;">Tap the button below to confirm your SODTF account.</p>
-        <p style="text-align: center; margin: 24px 0;">
-          <a href="${verificationLink}" style="display: inline-block; padding: 12px 24px; background-color: #a7c667; color: #fff; border-radius: 8px; text-decoration: none; font-weight: bold;">
-            Verify Email
-          </a>
-        </p>
+<!DOCTYPE html>
+<html lang="en" style="margin:0; padding:0;">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Verify Your Email – See Our Designs</title>
+  </head>
+  <body style="margin:0; padding:0; background:#f1f2f6;">
+    <!-- Full-width background wrapper -->
+    <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background:#f1f2f6; padding:32px 12px;">
+      <tr>
+        <td align="center">
+          <!-- Main container -->
+          <table width="640" border="0" cellspacing="0" cellpadding="0" style="max-width:640px; width:100%; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
 
-        <p style="font-size: 12px; color: #bbb;">If you did not request this, you can ignore this email.</p>
-      </div>
+            <!-- Top logo / header -->
+            <tr>
+              <td style="padding:0 0 20px 0;" align="center">
+                <img src="https://www.sodtf.com/static/media/sodtf%20logo%20dark%20stacked.31c245b9a577db207ca1.png" alt="See Our Designs" style="max-width:150px; height:auto; display:block;" />
+              </td>
+            </tr>
+
+            <!-- Card -->
+            <tr>
+              <td>
+                <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background:#ffffff; border-radius:14px; border:1px solid #d8dbe2; box-shadow:0 8px 20px rgba(15,23,42,0.08); overflow:hidden;">
+
+                  <!-- Status strip -->
+                  <tr>
+                    <td style="background: linear-gradient(90deg, rgb(148,201,64), rgb(121,165,52)); padding:10px 28px; color:#e5e7eb; font-size:11px; letter-spacing:0.12em; text-transform:uppercase;">
+                      <span style="opacity:1; line-height: 20px; display:inline-block;">
+                        Account Status
+                      </span>
+                      <span style="float:right; background:rgb(90, 104, 114); padding:3px 10px; border-radius:999px; font-weight:500; font-size:11px;">
+                        Action Required
+                      </span>
+                    </td>
+                  </tr>
+
+                  <!-- Main content -->
+                  <tr>
+                    <td style="padding:28px 28px 24px 28px;">
+
+                      <!-- Heading -->
+                      <h1 style="margin:0 0 8px 0; font-size:22px; color:rgb(90, 104, 114); font-weight:650;">
+                        Verify your email address
+                      </h1>
+
+                      <p style="margin:0 0 12px 0; font-size:14px; color:#4b5563; line-height:1.7;">
+                        Hi ${greetingName},<br/>
+                        Thanks for creating an account with See Our Designs. Before you can place orders and access your account, we just need to confirm that this email address belongs to you.
+                      </p>
+
+                      <p style="margin:0 0 20px 0; font-size:13px; color:#6b7280; line-height:1.6;">
+                        Please click the button below to verify your email.
+                      </p>
+
+                      <!-- CTA button -->
+                      <table border="0" cellspacing="0" cellpadding="0" style="margin:0 0 24px 0;">
+                        <tr>
+                          <td>
+                            <a href="${verificationLink}"
+                               style="display:inline-block; background:rgb(90, 104, 114); color:#ffffff; font-size:14px; font-weight:600; text-decoration:none; padding:10px 26px; border-radius:999px; border:1px solid rgb(90, 104, 114);">
+                              Verify Email Address
+                            </a>
+                          </td>
+                        </tr>
+                      </table>
+
+                      <!-- Fallback link -->
+                      <p style="margin:0 0 18px 0; font-size:12px; color:#6b7280; line-height:1.6;">
+                        If the button doesn’t work, copy and paste this link into your browser:
+                        <br/>
+                        <span style="word-break:break-all; color:#4b5563;">
+                          ${verificationLink}
+                        </span>
+                      </p>
+
+                      <!-- Expiry / security note -->
+                      <p style="margin:0 0 18px 0; font-size:12px; color:#9ca3af; line-height:1.6;">
+                        For security, this link may expire after a short time. If it does, you can request a new verification link from your account sign-in page.
+                      </p>
+
+                      <!-- Info box -->
+                      <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin:18px 0 0 0;">
+                        <tr>
+                          <td style="background:#f9fafb; border-radius:10px; border:1px solid #e5e7eb; padding:14px 14px 12px 14px;">
+                            <p style="margin:0 0 4px 0; font-size:13px; color:#111827; font-weight:600;">
+                              Didn’t create this account?
+                            </p>
+                            <p style="margin:0; font-size:13px; color:#4b5563; line-height:1.6;">
+                              If you didn’t sign up for See Our Designs, you can safely ignore this email or contact us at 
+                              <a href="mailto:cs@seeourdesigns.com" style="color:#111827; font-weight:600; text-decoration:none;">
+                                cs@seeourdesigns.com
+                              </a>.
+                            </p>
+                          </td>
+                        </tr>
+                      </table>
+
+                    </td>
+                  </tr>
+
+                  <!-- Footer strip inside card -->
+                  <tr>
+                    <td style="padding:12px 20px 16px 20px; background:#f9fafb; border-top:1px solid #e5e7eb;">
+                      <p style="margin:0; font-size:11px; color:#9ca3af; text-align:center; line-height:1.6;">
+                        © 2025 See Our Designs · Troy, Michigan<br/>
+                      </p>
+                    </td>
+                  </tr>
+
+                </table>
+              </td>
+            </tr>
+
+            <!-- Global footer -->
+            <tr>
+              <td style="padding-top:16px;">
+                <p style="margin:0; font-size:11px; color:#9ca3af; text-align:center; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                  You’re receiving this email because someone used this address to sign up for a See Our Designs account.
+                  If this wasn’t you, please ignore this email or contact 
+                  <a href="mailto:cs@seeourdesigns.com" style="color:#6b7280; text-decoration:underline;">support</a>.
+                </p>
+              </td>
+            </tr>
+
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>
     `;
     const emailPayload = {
       to: Array.isArray(to) ? to : [to],

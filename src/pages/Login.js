@@ -94,9 +94,15 @@ function Login() {
   const finishLogin = async (userCredential) => {
     const user = userCredential.user;
     if (!user.emailVerified) {
-      await sendEmailVerification(user);
+      try {
+        const sendVerificationEmailCustom = httpsCallable(functions, 'sendVerificationEmailCustom');
+        await sendVerificationEmailCustom({});
+      } catch (err) {
+        console.warn('Failed to send custom verification email; falling back to Firebase default.', err);
+        await sendEmailVerification(user);
+      }
       await signOut(auth);
-      throw new Error('Please verify your email address. We just sent you another verification link.');
+      throw new Error('Please verify your email address. We just sent you a verification link.');
     }
 
     console.log('[Login] emailVerified state upon sign-in:', user.emailVerified);

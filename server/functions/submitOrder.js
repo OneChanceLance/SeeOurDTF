@@ -142,7 +142,7 @@ function buildChewyStyleConfirmation({
             <!-- Top logo / header -->
             <tr>
               <td style="padding:0 0 20px 0;" align="center">
-                <img src="https://www.sodtf.com/logo2.png" alt="See Our Designs" style="max-width:100px; height:auto; display:block;" />
+                <img src="https://www.sodtf.com/static/media/sodtf%20logo%20dark%20stacked.31c245b9a577db207ca1.png" alt="See Our Designs" style="max-width:150px; height:auto; display:block;" />
               </td>
             </tr>
 

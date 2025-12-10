@@ -11,7 +11,7 @@ const resolveVerificationRedirectUrl = () => {
     process.env.NODE_ENV !== "production";
 
   if (isLocal) {
-    return "http://localhost:3000/verify-email";
+    return "https://sodtf.com/verify-email";
   }
 
   return "https://sodtf.com/verify-email";
