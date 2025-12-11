@@ -4,6 +4,14 @@ const functions = require('firebase-functions');
 
 const db = getFirestore();
 
+const escapeHtml = (str = '') =>
+  String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
 // Example sendEmail function using Firestore extension
 const sendOrderConfirmationEmail = async ({ to, subject, html }) => {
   // Start log
@@ -39,6 +47,196 @@ const sendOrderConfirmationEmail = async ({ to, subject, html }) => {
     // Improved error output to include recipient
     console.error(`❌ Failed to queue email in Firestore for recipient(s) ${Array.isArray(to) ? to.join(', ') : to}:`, error);
   }
+};
+
+const buildArtRequestReceivedEmail = ({
+  customerName,
+  requestId,
+  submittedDate,
+  requestDescription,
+  requestPortalUrl,
+}) => {
+  const safeName = escapeHtml(customerName || 'Customer');
+  const safeId = escapeHtml(requestId || '');
+  const safeDate = escapeHtml(submittedDate || '');
+  const safeUrl =
+    requestPortalUrl || 'https://www.sodtf.com/profile/art';
+  const descriptionHtml = requestDescription || '';
+
+  return `<!DOCTYPE html>
+<html lang="en" style="margin:0; padding:0;">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Art Service Request Received – See Our Designs</title>
+  </head>
+  <body style="margin:0; padding:0; background:#f1f2f6;">
+
+    <table width="100%" cellspacing="0" cellpadding="0" style="background:#f1f2f6; padding:32px 12px;">
+      <tr>
+        <td align="center">
+
+          <table width="640" cellspacing="0" cellpadding="0" style="max-width:640px; width:100%; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+
+            <!-- Logo -->
+            <tr>
+              <td align="center" style="padding-bottom:20px;">
+                <img src="https://www.sodtf.com/logo2.png" alt="See Our Designs" style="max-width:100px; display:block;" />
+              </td>
+            </tr>
+
+            <!-- Main Card -->
+            <tr>
+              <td>
+                <table width="100%" cellspacing="0" cellpadding="0" style="background:#fff; border-radius:14px; border:1px solid #d8dbe2; box-shadow:0 8px 20px rgba(15,23,42,0.08); overflow:hidden;">
+
+                  <!-- Status Bar -->
+                  <tr>
+                    <td style="background:linear-gradient(90deg, rgb(148,201,64), rgb(121,165,52)); padding:10px 20px; color:#e5e7eb; font-size:11px; letter-spacing:0.12em; text-transform:uppercase; vertical-align:middle;">
+                      <span style="opacity:0.8;">Art Request</span>
+                      <span style="float:right; background:rgb(90,104,114); padding:3px 10px; border-radius:999px; font-weight:500; font-size:11px;">
+                        Request Received
+                      </span>
+                    </td>
+                  </tr>
+
+                  <!-- Content -->
+                  <tr>
+                    <td style="padding:28px;">
+
+                      <!-- Heading -->
+                      <h1 style="margin:0 0 10px 0; font-size:22px; font-weight:650; color:rgb(90,104,114);">
+                        We’ve received your art request, ${safeName}.
+                      </h1>
+
+                      <p style="margin:0 0 12px 0; font-size:13px; color:#6b7280; text-transform:uppercase; letter-spacing:0.11em;">
+                        Request <span style="font-weight:600; color:rgb(90,104,114);">#${safeId}</span> · Submitted on ${safeDate}
+                      </p>
+
+                      <p style="margin:0 0 20px 0; font-size:14px; line-height:1.7; color:#4b5563;">
+                        Our art team is reviewing your uploaded image and instructions.  
+                        You'll receive another email with a quote as soon as your request has been evaluated.
+                      </p>
+
+                      <!-- Timeline -->
+                      <table width="100%" cellspacing="0" cellpadding="0" style="margin:20px 0 24px 0;">
+                        <tr>
+                          <td style="font-size:11px; color:#6b7280; text-transform:uppercase; letter-spacing:0.14em; padding-bottom:6px;">
+                            Request Timeline
+                          </td>
+                        </tr>
+                        <tr>
+                          <td>
+                            <div style="width:100%; background:#e5e7eb; height:6px; border-radius:999px; overflow:hidden; margin-bottom:6px;">
+                              <div style="width:33.33%; height:6px; background:linear-gradient(90deg, rgb(90,104,114), rgb(148,201,64)); border-radius:999px;"></div>
+                            </div>
+
+                            <table width="100%" cellspacing="0" cellpadding="0">
+                              <tr>
+                                <td width="33.33%" align="left" style="font-size:11px; font-weight:600; color:rgb(90,104,114);">
+                                  Request Submitted
+                                </td>
+                                <td width="33.33%" align="center" style="font-size:11px; font-weight:600; color:#9ca3af;">
+                                  Quote Sent
+                                </td>
+                                <td width="33.33%" align="right" style="font-size:11px; font-weight:600; color:#9ca3af;">
+                                  Artwork Completed
+                                </td>
+                              </tr>
+                            </table>
+                          </td>
+                        </tr>
+                      </table>
+
+                      <!-- CTA -->
+                      <table cellspacing="0" cellpadding="0" style="margin-bottom:24px;">
+                        <tr>
+                          <td>
+                            <a href="${safeUrl}" style="display:inline-block; background:rgb(90,104,114); color:#fff; font-size:14px; font-weight:600; text-decoration:none; padding:10px 24px; border-radius:999px;">
+                              View Your Request
+                            </a>
+                          </td>
+                        </tr>
+                      </table>
+
+                      <hr style="border:none; border-top:1px solid #e5e7eb; margin:16px 0;" />
+
+                      <!-- Summary -->
+                      <p style="margin:0 0 10px 0; font-size:12px; letter-spacing:0.16em; text-transform:uppercase; color:#6b7280;">
+                        Request Summary
+                      </p>
+
+                      <table width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:12px;">
+                        <tr>
+                          <td style="font-size:13px; color:#374151; padding:4px 0;">Request ID</td>
+                          <td style="font-size:13px; color:#111827; padding:4px 0; text-align:right; font-weight:500;">#${safeId}</td>
+                        </tr>
+                        <tr>
+                          <td style="font-size:13px; color:#374151; padding:4px 0;">Submitted</td>
+                          <td style="font-size:13px; color:#111827; padding:4px 0; text-align:right; font-weight:500;">${safeDate}</td>
+                        </tr>
+                        <tr>
+                          <td style="font-size:13px; color:#374151; padding:4px 0;">Customer</td>
+                          <td style="font-size:13px; color:#111827; padding:4px 0; text-align:right; font-weight:500;">${safeName}</td>
+                        </tr>
+                      </table>
+
+                      <!-- Notes -->
+                      <p style="margin:6px 0 4px 0; font-size:12px; color:#6b7280; letter-spacing:0.12em; text-transform:uppercase;">
+                        Instructions Provided
+                      </p>
+                      <p style="margin:0 0 20px 0; font-size:13px; color:#4b5563; line-height:1.6;">
+                        ${descriptionHtml}
+                      </p>
+
+                      <!-- Help box -->
+                      <table width="100%" cellspacing="0" cellpadding="0">
+                        <tr>
+                          <td style="background:#f9fafb; border-radius:10px; border:1px solid #e5e7eb; padding:14px;">
+                            <p style="margin:0 0 4px 0; font-size:13px; color:#111827; font-weight:600;">
+                              Need help?
+                            </p>
+                            <p style="margin:0; font-size:13px; color:#4b5563;">
+                              Reply to this email or contact us at 
+                              <a href="mailto:cs@seeourdesigns.com" style="color:#111827; font-weight:600; text-decoration:none;">
+                                cs@seeourdesigns.com
+                              </a>.
+                            </p>
+                          </td>
+                        </tr>
+                      </table>
+
+                    </td>
+                  </tr>
+
+                  <!-- Footer -->
+                  <tr>
+                    <td style="background:#f9fafb; padding:12px 20px; border-top:1px solid #e5e7eb;">
+                      <p style="margin:0; font-size:11px; color:#9ca3af; text-align:center;">
+                        © 2025 See Our Designs · Troy, Michigan
+                      </p>
+                    </td>
+                  </tr>
+
+                </table>
+              </td>
+            </tr>
+
+            <!-- Global footer -->
+            <tr>
+              <td style="padding-top:16px;">
+                <p style="margin:0; font-size:11px; color:#9ca3af; text-align:center;">
+                  You’re receiving this email because an art request was submitted with this email address.
+                </p>
+              </td>
+            </tr>
+
+          </table>
+        </td>
+      </tr>
+    </table>
+
+  </body>
+</html>`;
 };
 
 // Order completion email (sent when status moves to completed)
@@ -572,4 +770,9 @@ const sendEmailVerificationEmail = async ({
   }
 };
 
-module.exports = { sendOrderConfirmationEmail, sendOrderCompletionEmail, sendEmailVerificationEmail };
+module.exports = {
+  sendOrderConfirmationEmail,
+  sendOrderCompletionEmail,
+  sendEmailVerificationEmail,
+  buildArtRequestReceivedEmail,
+};
