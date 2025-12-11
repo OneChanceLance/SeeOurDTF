@@ -28,7 +28,7 @@ function App() {
       <Navbar />
       <main className="App-content">
         <RouteAnalytics />
-        <VerificationReminder />
+
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/dtf-sheet-builder" element={<CustomerPortal />} />
@@ -46,7 +46,10 @@ function App() {
           <Route path="/contact" element={<ContactPage />} />
           <Route path="/art-services" element={<ArtServices />} />
           <Route path="/design-studio" element={<DesignStudioPage />} />
-          <Route path="/orders" element={<Navigate to="/profile/orders" replace />} />
+          <Route
+            path="/orders"
+            element={<Navigate to="/profile/orders" replace />}
+          />
           <Route path="/verify-email" element={<VerifyEmail />} />
         </Routes>
       </main>
