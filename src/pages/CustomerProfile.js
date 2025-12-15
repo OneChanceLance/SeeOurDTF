@@ -4,6 +4,7 @@ import { auth, db } from '../firebase';
 import { doc, getDoc, collection, getDocs, query, where } from 'firebase/firestore';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { getStorage, ref, listAll, getDownloadURL } from 'firebase/storage';
+import { Avatar } from '@mui/material';
 import ProfileSettings from '../components/profile/profileSettings';
 import OrderHistory from '../components/profile/orderHistory';
 import ImageHistory from '../components/profile/imageHistory';
@@ -178,80 +179,147 @@ function CustomerProfile() {
     else navigate('/profile');
   };
 
+  // Simple derived stats for helpful overview
+  const totalOrders = Array.isArray(userOrders) ? userOrders.length : 0;
+  const openOrders = Array.isArray(userOrders)
+    ? userOrders.filter((o) => {
+      const status = String(o.status || '').toLowerCase();
+      return status && !['completed', 'cancelled', 'refunded'].includes(status);
+    }).length
+    : 0;
+  const lastOrderDate =
+    Array.isArray(userOrders) && userOrders.length
+      ? (() => {
+        const toDate = (val) => {
+          if (!val) return null;
+          if (typeof val.toDate === 'function') {
+            try {
+              return val.toDate();
+            } catch (e) {
+              return null;
+            }
+          }
+          if (val instanceof Date) return val;
+          return new Date(val);
+        };
+        const dates = userOrders
+          .map((o) => toDate(o.createdAt))
+          .filter((d) => d instanceof Date && !Number.isNaN(d.getTime()));
+        if (!dates.length) return null;
+        const latest = dates.reduce((a, b) => (a > b ? a : b));
+        return latest.toLocaleDateString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        });
+      })()
+      : null;
+
+  const imagesCount = Array.isArray(userPictures) ? userPictures.length : 0;
+  const artRequestsCount = Array.isArray(useArtOrders) ? useArtOrders.length : 0;
+
+  const firstName =
+    (userData &&
+      typeof userData.firstName === 'string' &&
+      userData.firstName.trim()) ||
+    (userData &&
+      typeof userData.freshbooksClientId === 'object' &&
+      userData.freshbooksClientId &&
+      userData.freshbooksClientId.organization) ||
+    'there';
+
   return (
-    <div className="admin-container">
-      <nav className="sidebar">
-        <div className="nav-list">
-          {pages.map(({ name, valueKey, Icon }) => (
-            <button
-              key={valueKey}
-              className={`nav-item ${selectedPage === valueKey ? 'active' : ''}`}
-              onClick={() => goTo(valueKey)}
-            >
-              <span className="nav-icon">{Icon ? <Icon /> : null}</span>
-              <span>{name}</span>
-            </button>
-          ))}
-          <button className="nav-item" onClick={handleLogout}>
-            <span className="nav-icon">{/* sign out icon optional */}</span>
-            <span>Logout</span>
-          </button>
+    <div className="main-container" style={{ display: 'flex', flexDirection: 'column' }}>
+      <div style={{ display: 'flex', textAlign: 'left', padding: '0px 2.5rem', backgroundColor: '#ffffff', flexDirection: 'row', gap: '1rem' }}>
+
+        <Avatar
+          src={userData.profileImageURL || ''}
+          sx={{ width: 72, height: 72 }}
+        />
+
+        <div style={{ display: 'flex', flexDirection: 'column', margin: 'auto 0', gap: '0.5rem' }}>
+          <span className="cp-card__eyebrow">Customer overview</span>
+          <span className="cp-card__title">Welcome back, {firstName}</span>
         </div>
-      </nav>
 
-      <div className="main-content">
-        {selectedPage === 'profile' && (
-          <div className="ao-card">
-            <div className="ao-card__header">
-              <div className="ao-card__title">Profile</div>
-            </div>
-            <ProfileSettings userData={userData} handleLogout={handleLogout} />
-          </div>
-        )}
-
-        {selectedPage === 'orders' && (
-          <div className="ao-card">
-            <div className="ao-card__header">
-              <div className="ao-card__title">DTF Orders</div>
-            </div>
-            <OrderHistory
-              userOrders={userOrders}
-              selectedOrderId={selectedOrderId}
-              onOrderOpen={(id) => navigate(`/profile/orders/${id}`)}
-              onOrderClose={() => navigate('/profile/orders')}
-            />
-          </div>
-        )}
-
-        {selectedPage === 'images' && (
-          <div className="ao-card">
-            <ImageHistory
-              userPictures={userPictures}
-              selectedImage={selectedImage}
-              setSelectedImage={setSelectedImage}
-            />
-          </div>
-        )}
-
-        {selectedPage === 'art' && (
-          <div className="ao-card">
-            <div className="ao-card__header">
-              <div className="ao-card__title">Art Requests</div>
-            </div>
-            <ArtHistory userOrders={useArtOrders} />
-          </div>
-        )}
-
-        {selectedPage === 'invoices' && (
-          <div className="ao-card">
-            <div className="ao-card__header">
-              <div className="ao-card__title">Invoices</div>
-            </div>
-            <InvoiceHistory userOrders={userOrders} />
-          </div>
-        )}
       </div>
-    </div>
+      <div className='admin-container' style={{ display: 'grid', gridTemplate: '240px 1fr' }}>
+        <div className="sidebar">
+          <div className="nav-list">
+            {pages.map(({ name, valueKey, Icon }) => (
+              <button
+                key={valueKey}
+                className={`nav-item ${selectedPage === valueKey ? 'active' : ''}`}
+                onClick={() => goTo(valueKey)}
+              >
+                <span className="nav-icon">{Icon ? <Icon /> : null}</span>
+                <span>{name}</span>
+              </button>
+            ))}
+            <button className="nav-item" onClick={handleLogout}>
+              <span className="nav-icon">{/* sign out icon optional */}</span>
+              <span>Logout</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="cp-main-content">
+          <div className="ao-page">
+            <div className="ao-shell">
+              {selectedPage === 'profile' && (
+                <>
+                  <div className="cp-card">
+                    <ProfileSettings userData={userData} handleLogout={handleLogout} />
+                  </div>
+                </>
+              )}
+
+              {selectedPage === 'orders' && (
+                <div className="ao-card">
+                  <div className="ao-card__header">
+                    <div className="ao-card__title">DTF Orders</div>
+                  </div>
+                  <OrderHistory
+                    userOrders={userOrders}
+                    selectedOrderId={selectedOrderId}
+                    onOrderOpen={(id) => navigate(`/profile/orders/${id}`)}
+                    onOrderClose={() => navigate('/profile/orders')}
+                  />
+                </div>
+              )}
+
+              {selectedPage === 'images' && (
+                <div className="ao-card">
+                  <ImageHistory
+                    userPictures={userPictures}
+                    selectedImage={selectedImage}
+                    setSelectedImage={setSelectedImage}
+                  />
+                </div>
+              )}
+
+              {selectedPage === 'art' && (
+                <div className="ao-card">
+                  <div className="ao-card__header">
+                    <div className="ao-card__title">Art Requests</div>
+                  </div>
+                  <ArtHistory userOrders={useArtOrders} />
+                </div>
+              )}
+
+              {selectedPage === 'invoices' && (
+                <div className="ao-card">
+                  <div className="ao-card__header">
+                    <div className="ao-card__title">Invoices</div>
+                  </div>
+                  <InvoiceHistory userOrders={userOrders} />
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div >
   );
 }
 

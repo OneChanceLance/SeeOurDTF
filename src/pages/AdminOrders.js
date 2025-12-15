@@ -606,13 +606,25 @@ function DashboardHome() {
                 const itemsCount = getItemsCount(order);
                 const sizeLabel = getSheetSize(order);
                 const initials = getInitials(customerName);
+                const avatarUrl =
+                  user?.profileImageURL ||
+                  user?.profileImageUrl ||
+                  user?.photoURL ||
+                  user?.avatarUrl ||
+                  "";
                 return (
                   <div key={order.id} className="ao-order">
-                    <div className="ao-order__avatar">{initials}</div>
+                    <div className="ao-order__avatar">
+                      {avatarUrl ? (
+                        <img src={avatarUrl} alt="" loading="lazy" />
+                      ) : (
+                        initials
+                      )}
+                    </div>
                     <div className="ao-order__meta">
                       <div className="ao-order__name">{customerName}</div>
                       <div className="ao-order__line">
-                        Location: {locationLabel} • Items: {itemsCount != null ? itemsCount : '—'}{sizeLabel ? ` • Size: ${sizeLabel}` : ''}
+                        Items: {itemsCount != null ? itemsCount : '—'}{sizeLabel ? ` • Size: ${sizeLabel}` : ''}
                       </div>
                       <div className="ao-order__sub">Order ID: {String(order.id).slice(0, 6)} • Created: {dateLabel}</div>
                     </div>
