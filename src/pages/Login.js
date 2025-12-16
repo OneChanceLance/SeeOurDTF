@@ -3,8 +3,6 @@ import logo from '../components/images/sodtf logo dark stacked.png';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   signInWithEmailAndPassword,
-  sendEmailVerification,
-  signOut,
   PhoneAuthProvider,
   PhoneMultiFactorGenerator,
   RecaptchaVerifier,
@@ -15,8 +13,6 @@ import { getFirestore, doc, getDoc, updateDoc } from 'firebase/firestore';
 import { Container, Typography, TextField, Button, Box, CircularProgress } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import useMediaQuery from '@mui/material/useMediaQuery';
-
-const ENFORCE_EMAIL_VERIFICATION = false;
 
 const textFieldSx = {
   backgroundColor: 'white',
@@ -95,12 +91,6 @@ function Login() {
 
   const finishLogin = async (userCredential) => {
     const user = userCredential.user;
-    if (ENFORCE_EMAIL_VERIFICATION && !user.emailVerified) {
-      await sendEmailVerification(user);
-      await signOut(auth);
-      throw new Error('Please verify your email address. We just sent you another verification link.');
-    }
-
     console.log('[Login] emailVerified state upon sign-in:', user.emailVerified);
     await user.getIdToken(true);
     const token = await user.getIdToken();

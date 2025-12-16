@@ -7,9 +7,8 @@ import VisibilityOff from '@mui/icons-material/VisibilityOff';
 import logo from '../components/images/sodtf logo dark stacked.png';
 import { useTheme } from '@mui/material/styles';
 import useMediaQuery from '@mui/material/useMediaQuery';
-import { auth, functions } from '../firebase';
-import { sendEmailVerification, signInWithEmailAndPassword } from 'firebase/auth';
-import { httpsCallable } from 'firebase/functions';
+import { auth } from '../firebase';
+import { signInWithEmailAndPassword } from 'firebase/auth';
 
 const textFieldSx = {
   backgroundColor: 'white',
@@ -62,18 +61,6 @@ const normalizePhoneNumber = (value = '') => {
   return null;
 };
 
-const resolveVerificationRedirectUrl = () => {
-  const envUrl =
-    process.env.REACT_APP_EMAIL_VERIFICATION_REDIRECT_URL ||
-    process.env.REACT_APP_APP_BASE_URL ||
-    process.env.REACT_APP_CLIENT_BASE_URL;
-  if (envUrl) return envUrl;
-  if (typeof window !== 'undefined' && window.location?.origin) {
-    return `${window.location.origin}/verify-email`;
-  }
-  return 'https://seeourdesigns.com/verify-email';
-};
-
 function Signup() {
   const [error, setError] = useState('');
   const [form, setForm] = useState({
@@ -94,7 +81,6 @@ function Signup() {
   const navigate = useNavigate();
   const location = useLocation();
   const returnUrl = new URLSearchParams(location.search).get('returnUrl');
-  const verificationRedirectUrl = resolveVerificationRedirectUrl();
 
   const formatSignupError = (err) => {
     if (!err) return 'Unable to create your account right now.';
@@ -103,7 +89,7 @@ function Signup() {
     return 'Unable to create your account right now.';
   };
 
-  const autoLoginAndSendVerification = async (email, password) => {
+  const autoLoginAfterSignup = async (email, password) => {
     let userCredential;
     try {
       userCredential = await signInWithEmailAndPassword(auth, email, password);
@@ -121,22 +107,6 @@ function Signup() {
       console.warn('Failed to persist auth token after signup:', tokenErr);
     }
 
-    try {
-      const sendVerification = httpsCallable(functions, 'sendVerificationEmailCustom');
-      await sendVerification({
-        redirectUrl: verificationRedirectUrl,
-      });
-    } catch (verifyErr) {
-      console.error('Custom verification email failed, falling back to Firebase default:', verifyErr);
-      try {
-        await sendEmailVerification(user, {
-          url: verificationRedirectUrl,
-          handleCodeInApp: true,
-        });
-      } catch (fallbackErr) {
-        console.error('Failed to send verification email after signup:', fallbackErr);
-      }
-    }
   };
 
   const handleSubmit = async (e) => {
@@ -165,12 +135,12 @@ function Signup() {
       }
 
       accountCreated = true;
-      await autoLoginAndSendVerification(form.email, form.password);
+      await autoLoginAfterSignup(form.email, form.password);
 
       setCreatedEmail(form.email);
       setStage('complete');
       setSuccessMessage(
-        `You're signed in! We sent a verification email to ${form.email}. Check your inbox and click the link to activate your account. If you don't see it, you can resend it from your profile.`
+        `You're signed in! Your account is ready to use. Click Continue to start shopping.`
       );
     } catch (err) {
       if (accountCreated) {
@@ -192,7 +162,7 @@ function Signup() {
     navigate(destination);
   };
 
-  const headingText = stage === 'complete' ? 'Verify Your Email' : 'Create an Account';
+  const headingText = stage === 'complete' ? 'Account Created' : 'Create an Account';
 
   const renderAccountForm = (isMobileLayout) => (
     <Box
@@ -295,7 +265,7 @@ function Signup() {
     >
       <Typography sx={{ color: '#5A6872' }}>
         {successMessage ||
-          `Almost done! We sent a verification email to ${createdEmail || 'your email'}. Click the link inside to activate your account.`}
+          `You're signed in and your account is ready to use. Click Continue to start shopping.`}
       </Typography>
       <Button type="button" variant="outlined" onClick={continueAfterSignup} sx={buttonSx}>
         Continue
