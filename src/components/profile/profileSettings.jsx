@@ -271,9 +271,9 @@ export default function ProfileSettings({ userData, handleLogout }) {
   return (
     <div className="cp-settings">
       <div className="cp-settings__header">
-        <div>
-          <div className="cp-settings__sectionTitle">Account details</div>
-          <div className="cp-settings__sectionSub">
+        <div className="cp-orders__toolbarTitle">
+          <div className="cp-orders__sectionTitle">Account details</div>
+          <div className="cp-orders__sectionSub">
             We use this information for order updates and account communication.
           </div>
         </div>

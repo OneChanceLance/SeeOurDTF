@@ -8,6 +8,59 @@
   --ao-accent: #94c940; /* SOD lime */
 }
 
+.cp-container {
+  display: flex;
+  flex-direction: column;
+  max-width: 80rem;
+  margin: 0 auto;
+}
+
+.cp-header {
+  display: flex;
+  text-align: left;
+  padding: 0 1rem;
+  background-color: #ffffff;
+  flex-direction: row;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  align-items: center;
+}
+
+.cp-header__title {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: auto 0;
+  min-width: 0;
+}
+
+.cp-header__logout {
+  margin-left: auto;
+  display: none;
+}
+
+.cp-layout {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+}
+
+.cp-mobile-nav {
+  display: none;
+  padding: 0 1rem 0.75rem;
+  gap: 8px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x mandatory;
+}
+
+.cp-mobile-nav .nav-item {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 8px 10px;
+  border-radius: 999px;
+  scroll-snap-align: start;
+}
+
 /* layout */
 
 .sidebar {
@@ -457,5 +510,160 @@
     width: 100%;
     justify-content: center;
     text-align: center;
+  }
+}
+
+@media (max-width: 768px) {
+  .cp-header {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    padding: 12px 16px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--ao-border);
+  }
+
+  .cp-header .MuiAvatar-root {
+    width: 52px;
+    height: 52px;
+  }
+
+  .cp-header .cp-card__title {
+    font-size: 1.1rem;
+    line-height: 1.2;
+  }
+
+  .cp-header__logout {
+    width: 100%;
+    display: inline-flex;
+    justify-content: center;
+  }
+
+  .cp-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    display: none;
+  }
+
+  .cp-main-content {
+    padding: 12px 12px calc(92px + env(safe-area-inset-bottom));
+  }
+
+  .cp-mobile-nav {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 50;
+    margin: 0;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+    justify-content: space-around;
+    gap: 8px;
+    border-top: 1px solid rgba(229, 231, 235, 0.85);
+    background: rgba(255, 255, 255, 0.82);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    box-shadow: 0 -12px 28px rgba(15, 23, 42, 0.12);
+    overflow-x: hidden;
+    scroll-snap-type: none;
+  }
+
+  .cp-container .cp-mobile-nav .nav-item {
+    display: grid;
+    place-items: center;
+    gap: 0;
+    width: 48px;
+    height: 48px;
+    min-width: 48px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    border-radius: 14px;
+    color: #64748b;
+    transition:
+      background 0.15s ease,
+      color 0.15s ease,
+      transform 0.08s ease,
+      box-shadow 0.15s ease;
+  }
+
+  .cp-container .cp-mobile-nav .nav-item span {
+    margin: 0;
+  }
+
+  .cp-container .cp-mobile-nav .nav-item span:not(.nav-icon) {
+    display: none;
+  }
+
+  .cp-container .cp-mobile-nav .nav-item.active {
+    background: var(--ao-accent);
+    color: #ffffff;
+    box-shadow: 0 10px 24px rgba(148, 201, 64, 0.32);
+  }
+
+  .cp-container .cp-mobile-nav .nav-item:active {
+    transform: translateY(1px);
+  }
+
+  .cp-container .cp-mobile-nav .nav-item:focus-visible {
+    outline: none;
+    box-shadow:
+      0 0 0 3px rgba(148, 201, 64, 0.25),
+      inset 0 0 0 1px rgba(132, 184, 52, 0.35);
+  }
+
+  .cp-container .cp-mobile-nav .nav-icon svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .cp-container .cp-mobile-nav .nav-icon {
+    width: 22px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .cp-card {
+    border: 1px solid var(--ao-border);
+    padding: 14px;
+    border-radius: 16px;
+  }
+
+  .cp-settings__header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .cp-settings__headerActions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .cp-settings__headerActions .op-btn {
+    width: 100%;
+  }
+
+  .cp-settings__editGrid {
+    flex-direction: column;
+    width: 100%;
+  }
+
+  .cp-settings__editInput {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .cp-settings__editInput--full {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .cp-settings__value {
+    word-break: break-word;
   }
 }

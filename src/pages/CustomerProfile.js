@@ -24,6 +24,7 @@ const pages = [
 function CustomerProfile() {
   const [userData, setUserData] = useState(null);
   const [userOrders, setUserOrders] = useState([]);
+  const [stackedOrderIds, setStackedOrderIds] = useState(null);
   const [userPictures, setUserPictures] = useState([]);
   const [userInvoices, setInvoiceFiles] = useState([]); // kept for future use if needed
   const [useArtOrders, setUserArtOrders] = useState([]);
@@ -61,6 +62,25 @@ function CustomerProfile() {
       }
     };
     fetchOrders();
+  }, [userData]);
+
+  useEffect(() => {
+    const fetchStackedOrders = async () => {
+      if (!userData?.uid) return;
+      try {
+        const stackedSnap = await getDoc(doc(db, 'stackedOrders', userData.uid));
+        if (!stackedSnap.exists()) {
+          setStackedOrderIds([]);
+          return;
+        }
+        const data = stackedSnap.data() || {};
+        setStackedOrderIds(Array.isArray(data.orders) ? data.orders : []);
+      } catch (error) {
+        console.error('Error fetching stackedOrders:', error);
+        setStackedOrderIds([]);
+      }
+    };
+    fetchStackedOrders();
   }, [userData]);
 
   useEffect(() => {
@@ -229,21 +249,35 @@ function CustomerProfile() {
     'there';
 
   return (
-    <div className="main-container" style={{ display: 'flex', flexDirection: 'column' }}>
-      <div style={{ display: 'flex', textAlign: 'left', padding: '0px 2.5rem', backgroundColor: '#ffffff', flexDirection: 'row', gap: '1rem' }}>
+    <div className="main-container cp-container">
+      <div className="cp-header">
 
         <Avatar
           src={userData.profileImageURL || ''}
           sx={{ width: 72, height: 72 }}
         />
 
-        <div style={{ display: 'flex', flexDirection: 'column', margin: 'auto 0', gap: '0.5rem' }}>
+        <div className="cp-header__title">
           <span className="cp-card__eyebrow">Customer overview</span>
           <span className="cp-card__title">Welcome back, {firstName}</span>
         </div>
-
       </div>
-      <div className='admin-container' style={{ display: 'grid', gridTemplate: '240px 1fr' }}>
+
+      <div className="cp-mobile-nav" aria-label="Profile navigation">
+        {pages.map(({ name, valueKey, Icon }) => (
+          <button
+            key={valueKey}
+            className={`nav-item ${selectedPage === valueKey ? 'active' : ''}`}
+            onClick={() => goTo(valueKey)}
+            aria-label={name}
+          >
+            <span className="nav-icon">{Icon ? <Icon /> : null}</span>
+            <span>{name}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="admin-container cp-layout">
         <div className="sidebar">
           <div className="nav-list">
             {pages.map(({ name, valueKey, Icon }) => (
@@ -275,12 +309,11 @@ function CustomerProfile() {
               )}
 
               {selectedPage === 'orders' && (
-                <div className="ao-card">
-                  <div className="ao-card__header">
-                    <div className="ao-card__title">DTF Orders</div>
-                  </div>
+                <div className="cp-card">
+
                   <OrderHistory
                     userOrders={userOrders}
+                    stackedOrderIds={stackedOrderIds}
                     selectedOrderId={selectedOrderId}
                     onOrderOpen={(id) => navigate(`/profile/orders/${id}`)}
                     onOrderClose={() => navigate('/profile/orders')}
