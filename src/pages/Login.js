@@ -3,8 +3,6 @@ import logo from '../components/images/sodtf logo dark stacked.png';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   signInWithEmailAndPassword,
-  sendEmailVerification,
-  signOut,
   PhoneAuthProvider,
   PhoneMultiFactorGenerator,
   RecaptchaVerifier,
@@ -83,7 +81,7 @@ function Login() {
     const verifier = new RecaptchaVerifier(auth, 'login-recaptcha', {
       size: 'invisible',
     });
-    verifier.render().catch(() => {});
+    verifier.render().catch(() => { });
     recaptchaVerifierRef.current = verifier;
     return () => {
       recaptchaVerifierRef.current?.clear();
@@ -93,18 +91,6 @@ function Login() {
 
   const finishLogin = async (userCredential) => {
     const user = userCredential.user;
-    if (!user.emailVerified) {
-      try {
-        const sendVerificationEmailCustom = httpsCallable(functions, 'sendVerificationEmailCustom');
-        await sendVerificationEmailCustom({});
-      } catch (err) {
-        console.warn('Failed to send custom verification email; falling back to Firebase default.', err);
-        await sendEmailVerification(user);
-      }
-      await signOut(auth);
-      throw new Error('Please verify your email address. We just sent you a verification link.');
-    }
-
     console.log('[Login] emailVerified state upon sign-in:', user.emailVerified);
     await user.getIdToken(true);
     const token = await user.getIdToken();

@@ -16,6 +16,7 @@ import { onAuthStateChanged, sendEmailVerification } from 'firebase/auth';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 
+const ENFORCE_EMAIL_VERIFICATION_IN_PORTAL = false;
 const RESEND_COOLDOWN_MS = 60000;
 let verificationSyncPermissionWarned = false;
 
@@ -246,7 +247,7 @@ function App() {
   }, [lastVerificationSentAt]);
 
   const evaluateVerificationStatus = async (user) => {
-    if (!user) {
+    if (!user || !ENFORCE_EMAIL_VERIFICATION_IN_PORTAL) {
       setNeedsVerification(false);
       setVerificationLoading(false);
       setVerificationChecked(true);
