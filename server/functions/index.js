@@ -22,7 +22,18 @@ const { onCall, HttpsError } = require("firebase-functions/v2/https");
 
 
 
-const { sendOrderConfirmationEmail, sendOrderCompletionEmail } = require('./sendEmail');
+const {
+  sendOrderConfirmationEmail,
+  sendOrderCompletionEmail,
+  buildArtRequestReceivedEmail,
+} = require('./sendEmail');
+const escapeHtml = (str = '') =>
+  String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 
 const { onRequest } = require("firebase-functions/v2/https");
@@ -737,5 +748,104 @@ exports.onOrderStatusChange = onDocumentWritten('orders/{orderId}', async (event
     await db.collection('orders').doc(orderId).update({ completionEmailSent: true });
   } catch (err) {
     console.error('❌ onOrderStatusChange error:', err?.stack || err);
+  }
+});
+
+// Firestore trigger: when an art order gets its attachments, send a "request received" email once
+exports.onArtOrderCreated = onDocumentWritten('artOrders/{orderId}', async (event) => {
+  try {
+    const before = event.data?.before?.data() || null;
+    const after = event.data?.after?.data() || null;
+    if (!after) return; // deleted
+
+    const orderId = event.params.orderId;
+
+    const hadAttachmentsBefore =
+      Array.isArray(before?.attachments) && before.attachments.length > 0;
+    const hasAttachmentsNow =
+      Array.isArray(after.attachments) && after.attachments.length > 0;
+
+    // Only act when attachments transition from empty/missing to present
+    if (!hasAttachmentsNow || hadAttachmentsBefore) return;
+    if (after.requestEmailSent) {
+      console.log('↪︎ Art request email already sent for', orderId);
+      return;
+    }
+
+    const customerId = after.customerId;
+    if (!customerId) {
+      console.warn('⚠️ No customerId on art order for email', orderId);
+      return;
+    }
+
+    const userSnap = await db.collection('users').doc(customerId).get();
+    const userData = userSnap.exists ? userSnap.data() : null;
+    const email = userData?.email || '';
+    if (!email) {
+      console.warn('⚠️ No user email found for art request', orderId, customerId);
+      return;
+    }
+
+    const organizationName =
+      (userData?.freshbooksClientId?.organization || '').trim();
+    const personalName = [
+      userData?.firstName || '',
+      userData?.lastName || '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+    const customerName = organizationName || personalName || 'Customer';
+
+    const createdAt =
+      after.createdAt && typeof after.createdAt.toDate === 'function'
+        ? after.createdAt.toDate()
+        : new Date();
+    const submittedDate = createdAt.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+
+    let descriptionHtml = '';
+    if (Array.isArray(after.attachments) && after.attachments.length) {
+      const parts = after.attachments.map((att, index) => {
+        const rawName = att?.name || `Artwork ${index + 1}`;
+        const rawInstr = att?.instructions || '';
+        const safeName = escapeHtml(rawName);
+        const safeInstr = escapeHtml(rawInstr);
+        return `• ${safeName}: ${safeInstr}`;
+      });
+      descriptionHtml = parts.join('<br/>');
+    }
+
+    const requestPortalUrl = 'https://www.sodtf.com/profile/art';
+
+    const html = buildArtRequestReceivedEmail({
+      customerName,
+      requestId: orderId,
+      submittedDate,
+      requestDescription: descriptionHtml,
+      requestPortalUrl,
+    });
+
+    await sendOrderConfirmationEmail({
+      to: email,
+      subject: 'We received your art request',
+      html,
+    });
+
+    await db
+      .collection('artOrders')
+      .doc(orderId)
+      .update({ requestEmailSent: true });
+    console.log(
+      '📧 Art request received email sent to',
+      email,
+      'for',
+      orderId
+    );
+  } catch (err) {
+    console.error('❌ onArtOrderCreated error:', err?.stack || err);
   }
 });

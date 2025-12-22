@@ -81,7 +81,7 @@ function Login() {
     const verifier = new RecaptchaVerifier(auth, 'login-recaptcha', {
       size: 'invisible',
     });
-    verifier.render().catch(() => {});
+    verifier.render().catch(() => { });
     recaptchaVerifierRef.current = verifier;
     return () => {
       recaptchaVerifierRef.current?.clear();
