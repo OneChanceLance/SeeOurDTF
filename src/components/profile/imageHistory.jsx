@@ -871,7 +871,12 @@ export default function ImageHistory({
     <div className="ihx-wrap">
       {/* Header Row */}
       <div className="ihx-header">
-        <h2>Images</h2>
+        <div className="cp-orders__toolbarTitle">
+          <div className="cp-orders__sectionTitle">Images</div>
+          <div className="cp-orders__sectionSub">
+            Manage, view, and organize your uploaded pictures.
+          </div>
+        </div>
         <div className="ihx-header__controls">
           <div className="cu-cell cu-cell--action" ref={timelineWrapRef}>
             <button
@@ -1037,7 +1042,6 @@ export default function ImageHistory({
                     <span className="ihx-menuLabel">Manage Folders</span>
                   </button>
                 </li>
-            
               </ul>
             )}
           </div>

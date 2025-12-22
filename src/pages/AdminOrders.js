@@ -606,13 +606,25 @@ function DashboardHome() {
                 const itemsCount = getItemsCount(order);
                 const sizeLabel = getSheetSize(order);
                 const initials = getInitials(customerName);
+                const avatarUrl =
+                  user?.profileImageURL ||
+                  user?.profileImageUrl ||
+                  user?.photoURL ||
+                  user?.avatarUrl ||
+                  "";
                 return (
                   <div key={order.id} className="ao-order">
-                    <div className="ao-order__avatar">{initials}</div>
+                    <div className="ao-order__avatar">
+                      {avatarUrl ? (
+                        <img src={avatarUrl} alt="" loading="lazy" />
+                      ) : (
+                        initials
+                      )}
+                    </div>
                     <div className="ao-order__meta">
                       <div className="ao-order__name">{customerName}</div>
                       <div className="ao-order__line">
-                        Location: {locationLabel} • Items: {itemsCount != null ? itemsCount : '—'}{sizeLabel ? ` • Size: ${sizeLabel}` : ''}
+                        Items: {itemsCount != null ? itemsCount : '—'}{sizeLabel ? ` • Size: ${sizeLabel}` : ''}
                       </div>
                       <div className="ao-order__sub">Order ID: {String(order.id).slice(0, 6)} • Created: {dateLabel}</div>
                     </div>
@@ -861,7 +873,11 @@ export default function OrdersPage() {
         }
       }
 
-      if (newOrders.length > 0 && Notification.permission === "granted") {
+      if (
+        newOrders.length > 0 &&
+        typeof Notification !== "undefined" &&
+        Notification.permission === "granted"
+      ) {
         new Notification("🧾 New DTF Order", {
           body: `${newOrders.length} new order${newOrders.length > 1 ? "s" : ""} received!`,
           icon: "/order-icon.png",
@@ -1090,8 +1106,16 @@ export default function OrdersPage() {
 
   // Request notification permission on mount
   useEffect(() => {
-    if (Notification.permission !== "granted") {
-      Notification.requestPermission();
+    if (typeof Notification === "undefined") return;
+    try {
+      if (Notification.permission !== "granted") {
+        const maybePromise = Notification.requestPermission?.();
+        if (maybePromise && typeof maybePromise.catch === "function") {
+          maybePromise.catch(() => {});
+        }
+      }
+    } catch (_) {
+      // Ignore if Notifications aren't supported (common on mobile Safari).
     }
   }, []);
 

@@ -6,7 +6,7 @@ const FRESHBOOKS_ACCOUNT_ID = defineSecret("FRESHBOOKS_ACCOUNT_ID");
 
 const { refreshToken } = require("../refreshToken");
 
-// Internal function for fetching balance
+// Internal function for fetching balance and overdue totals
 async function fetchOutstandingBalanceInternal(clientId) {
     let freshbooksToken;
     try {
@@ -31,7 +31,8 @@ async function fetchOutstandingBalanceInternal(clientId) {
     }
 
     const freshbooksAccountId = FRESHBOOKS_ACCOUNT_ID.value();
-    const url = `https://api.freshbooks.com/accounting/account/${freshbooksAccountId}/users/clients/${clientId}?include[]=outstanding_balance`;
+    // Ask FreshBooks to include both outstanding and overdue balances on the client
+    const url = `https://api.freshbooks.com/accounting/account/${freshbooksAccountId}/users/clients/${clientId}?include[]=outstanding_balance&include[]=overdue_balance`;
     const res = await fetch(url, {
         method: 'GET',
         headers: {
@@ -45,17 +46,35 @@ async function fetchOutstandingBalanceInternal(clientId) {
     const clientData = result.response?.result?.client;
     console.info(`🔍 Client object for ${clientId}:`, JSON.stringify(clientData));
     const client = Array.isArray(clientData) ? clientData[0] : clientData;
+    if (!client) {
+        throw new Error(`FreshBooks client not found for id ${clientId}`);
+    }
+
     const rawBalanceString = Array.isArray(client.outstanding_balance)
         ? client.outstanding_balance[0]?.amount?.amount
         : client.outstanding_balance?.amount?.amount;
-    console.info(`🎯 Exact FreshBooks balance for client ${clientId}:`, rawBalanceString);
+    const rawOverdueString = Array.isArray(client.overdue_balance)
+        ? client.overdue_balance[0]?.amount?.amount
+        : client.overdue_balance?.amount?.amount;
+
+    console.info(
+        `🎯 Exact FreshBooks outstanding balance for client ${clientId}:`,
+        rawBalanceString
+    );
+    console.info(
+        `🎯 Exact FreshBooks overdue balance for client ${clientId}:`,
+        rawOverdueString
+    );
     console.info("📥 FreshBooks client fetch response:", result);
 
     if (result.response?.errors) {
         throw new Error(`FreshBooks client fetch error: ${JSON.stringify(result.response.errors)}`);
     }
 
-    return rawBalanceString;
+    return {
+        balance: rawBalanceString,
+        overdue: rawOverdueString,
+    };
 }
 
 // Exported Cloud Function with built-in v2 CORS
@@ -70,8 +89,9 @@ exports.getOutstandingBalance = onRequest(
             if (!clientId) {
                 return res.status(400).json({ error: "Missing clientId" });
             }
-            const balance = await fetchOutstandingBalanceInternal(clientId);
-            res.status(200).json({ balance });
+            const { balance, overdue } =
+                await fetchOutstandingBalanceInternal(clientId);
+            res.status(200).json({ balance, overdue });
         } catch (err) {
             console.error("❌ Error in getOutstandingBalance:", err);
             res.status(500).json({ error: err.message || "Error fetching balance" });

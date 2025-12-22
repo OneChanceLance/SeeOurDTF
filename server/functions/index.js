@@ -11,6 +11,7 @@ exports.createOrderWithUploads = require('./createOrderWithUploads').createOrder
 exports.forceEmailVerification = require('./forceEmailVerification').forceEmailVerification;
 exports.sendVerificationEmailCustom = require('./sendVerificationEmailCustom').sendVerificationEmailCustom;
 exports.markEmailVerified = require('./markEmailVerified').markEmailVerified;
+exports.updateAccountDetails = require('./updateAccountDetails').updateAccountDetails;
 ;
 
 

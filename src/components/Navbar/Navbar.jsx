@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useNavigate, Link, useLocation } from "react-router-dom";
 import logo from "../images/sodtf logo dark horizontal.png"; // Adjust the path as necessary
 import { auth, db } from "../../firebase";
-import { onAuthStateChanged } from "firebase/auth";
+import { onAuthStateChanged, signOut } from "firebase/auth";
 import { doc, getDoc, onSnapshot } from "firebase/firestore";
 import {
   AppBar,
@@ -11,6 +11,8 @@ import {
   Typography,
   Button,
   Avatar,
+  Menu,
+  MenuItem,
 } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import IconButton from "@mui/material/IconButton";
@@ -39,6 +41,7 @@ function Navbar() {
   const [userData, setUserData] = useState({});
   const [mobileOpen, setMobileOpen] = useState(false);
   const [siteBanner, setSiteBanner] = useState(null);
+  const [profileMenuAnchor, setProfileMenuAnchor] = useState(null);
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
 
@@ -56,6 +59,29 @@ function Navbar() {
 
   const navigate = useNavigate();
   const location = useLocation();
+
+  const handleProfileMenuOpen = (event) => {
+    setProfileMenuAnchor(event.currentTarget);
+  };
+
+  const handleProfileMenuClose = () => {
+    setProfileMenuAnchor(null);
+  };
+
+  const handleProfileClick = () => {
+    handleProfileMenuClose();
+    navigate("/profile");
+  };
+
+  const handleLogout = async () => {
+    handleProfileMenuClose();
+    try {
+      await signOut(auth);
+      navigate("/login");
+    } catch (error) {
+      console.error("Navbar logout error:", error);
+    }
+  };
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
@@ -185,8 +211,7 @@ function Navbar() {
                 </Button>
               ) : (
                 <Button
-                  component={Link}
-                  to="/profile"
+                  onClick={handleProfileMenuOpen}
                   sx={{
                     display: "flex",
                     alignItems: "center",
@@ -440,8 +465,7 @@ function Navbar() {
                 </Button>
               ) : (
                 <Button
-                  component={Link}
-                  to="/profile"
+                  onClick={handleProfileMenuOpen}
                   sx={{
                     display: "flex",
                     alignItems: "center",
@@ -473,6 +497,21 @@ function Navbar() {
           </Toolbar>
         )}
       </AppBar>
+      <Menu
+        anchorEl={profileMenuAnchor}
+        open={Boolean(profileMenuAnchor)}
+        onClose={handleProfileMenuClose}
+        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+        transformOrigin={{ vertical: "top", horizontal: "center" }}
+        keepMounted
+      >
+        <MenuItem onClick={handleProfileClick} style={{ color: "#5A6872" }}>
+          My profile
+        </MenuItem>
+        <MenuItem onClick={handleLogout} style={{ color: "#5A6872" }}>
+          Sign out
+        </MenuItem>
+      </Menu>
       {/* Spacer to push down content below fixed navbar */}
       <Toolbar />
       <Box sx={{ height: { xs: 60, sm: 40, md: 180 } }} />

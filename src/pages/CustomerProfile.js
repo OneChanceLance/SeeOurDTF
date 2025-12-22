@@ -4,6 +4,7 @@ import { auth, db } from '../firebase';
 import { doc, getDoc, collection, getDocs, query, where } from 'firebase/firestore';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { getStorage, ref, listAll, getDownloadURL } from 'firebase/storage';
+import { Avatar } from '@mui/material';
 import ProfileSettings from '../components/profile/profileSettings';
 import OrderHistory from '../components/profile/orderHistory';
 import ImageHistory from '../components/profile/imageHistory';
@@ -23,6 +24,7 @@ const pages = [
 function CustomerProfile() {
   const [userData, setUserData] = useState(null);
   const [userOrders, setUserOrders] = useState([]);
+  const [stackedOrderIds, setStackedOrderIds] = useState(null);
   const [userPictures, setUserPictures] = useState([]);
   const [userInvoices, setInvoiceFiles] = useState([]); // kept for future use if needed
   const [useArtOrders, setUserArtOrders] = useState([]);
@@ -32,6 +34,7 @@ function CustomerProfile() {
   const [selectedOrderId, setSelectedOrderId] = useState('');
   const [loading, setLoading] = useState(true);
   const [selectedImage, setSelectedImage] = useState(null);
+  const isNet30Approved = Boolean(userData?.net30Approved);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
@@ -63,6 +66,36 @@ function CustomerProfile() {
   }, [userData]);
 
   useEffect(() => {
+    const fetchStackedOrders = async () => {
+      // Only attempt to read stackedOrders for users that are allowed to have them
+      // (e.g., Net 30 / consolidated invoicing enabled).
+      if (!userData?.uid || !userData?.net30Approved) {
+        setStackedOrderIds([]);
+        return;
+      }
+      try {
+        const stackedSnap = await getDoc(doc(db, 'stackedOrders', userData.uid));
+        if (!stackedSnap.exists()) {
+          setStackedOrderIds([]);
+          return;
+        }
+        const data = stackedSnap.data() || {};
+        let orderIds = [];
+        if (Array.isArray(data.orders)) {
+          orderIds = data.orders;
+        } else if (data.orders && typeof data.orders === 'object') {
+          orderIds = Object.keys(data.orders);
+        }
+        setStackedOrderIds(orderIds);
+      } catch (error) {
+        console.error('Error fetching stackedOrders:', error);
+        setStackedOrderIds([]);
+      }
+    };
+    fetchStackedOrders();
+  }, [userData]);
+
+  useEffect(() => {
     const fetchArtOrders = async () => {
       if (userData?.uid) {
         const ordersRef = collection(db, 'artOrders');
@@ -75,27 +108,35 @@ function CustomerProfile() {
     fetchArtOrders();
   }, [userData]);
 
+  // Only load user picture URLs when the Images tab is active
   useEffect(() => {
     const fetchUserPictures = async () => {
-      if (userData?.uid) {
-        const storage = getStorage();
-        const userRef = ref(storage, `pictures/${userData.uid}`);
-        try {
-          const result = await listAll(userRef);
-          const sortedItems = result.items.sort((a, b) => a.name.localeCompare(b.name));
-          const pictureURLs = await Promise.all(sortedItems.map((item) => getDownloadURL(item)));
-          setUserPictures(pictureURLs);
-        } catch (error) {
-          console.error('Error fetching user pictures:', error);
-        }
+      if (!userData?.uid) return;
+      if (selectedPage !== 'images') return;
+
+      const storage = getStorage();
+      const userRef = ref(storage, `pictures/${userData.uid}`);
+      try {
+        const result = await listAll(userRef);
+        const sortedItems = result.items.sort((a, b) => a.name.localeCompare(b.name));
+        const pictureURLs = await Promise.all(
+          sortedItems.map((item) => getDownloadURL(item))
+        );
+        setUserPictures(pictureURLs);
+      } catch (error) {
+        console.error('Error fetching user pictures:', error);
       }
     };
     fetchUserPictures();
-  }, [userData]);
+  }, [userData, selectedPage]);
 
   // Fetch invoice files (kept for parity; not displayed directly here)
   useEffect(() => {
     const fetchInvoices = async () => {
+      if (!userData?.uid || !isNet30Approved) {
+        setInvoiceFiles([]);
+        return;
+      }
       if (userData?.uid) {
         const storage = getStorage();
         const invoiceRef = ref(storage, `invoices/${userData.uid}`);
@@ -118,7 +159,7 @@ function CustomerProfile() {
       }
     };
     fetchInvoices();
-  }, [userData]);
+  }, [userData, isNet30Approved]);
 
   // Sync selected page and order with URL
   useEffect(() => {
@@ -135,13 +176,19 @@ function CustomerProfile() {
       setSelectedPage('art');
       setSelectedOrderId('');
     } else if (parts[0] === 'invoices') {
-      setSelectedPage('invoices');
-      setSelectedOrderId('');
+      if (isNet30Approved) {
+        setSelectedPage('invoices');
+        setSelectedOrderId('');
+      } else {
+        setSelectedPage('profile');
+        setSelectedOrderId('');
+        navigate('/profile', { replace: true });
+      }
     } else {
       setSelectedPage('profile');
       setSelectedOrderId('');
     }
-  }, [location.pathname]);
+  }, [location.pathname, isNet30Approved, navigate]);
 
   const handleLogout = () => {
     signOut(auth)
@@ -169,89 +216,175 @@ function CustomerProfile() {
     );
   }
 
+  const visiblePages = isNet30Approved
+    ? pages
+    : pages.filter((p) => p.valueKey !== 'invoices');
+
   // Navigation helpers
   const goTo = (segment) => {
     if (segment === 'orders') navigate('/profile/orders');
     else if (segment === 'images') navigate('/profile/images');
     else if (segment === 'art') navigate('/profile/art');
-    else if (segment === 'invoices') navigate('/profile/invoices');
+    else if (segment === 'invoices') {
+      if (!isNet30Approved) return;
+      navigate('/profile/invoices');
+    }
     else navigate('/profile');
   };
 
+  // Simple derived stats for helpful overview
+  const totalOrders = Array.isArray(userOrders) ? userOrders.length : 0;
+  const openOrders = Array.isArray(userOrders)
+    ? userOrders.filter((o) => {
+      const status = String(o.status || '').toLowerCase();
+      return status && !['completed', 'cancelled', 'refunded'].includes(status);
+    }).length
+    : 0;
+  const lastOrderDate =
+    Array.isArray(userOrders) && userOrders.length
+      ? (() => {
+        const toDate = (val) => {
+          if (!val) return null;
+          if (typeof val.toDate === 'function') {
+            try {
+              return val.toDate();
+            } catch (e) {
+              return null;
+            }
+          }
+          if (val instanceof Date) return val;
+          return new Date(val);
+        };
+        const dates = userOrders
+          .map((o) => toDate(o.createdAt))
+          .filter((d) => d instanceof Date && !Number.isNaN(d.getTime()));
+        if (!dates.length) return null;
+        const latest = dates.reduce((a, b) => (a > b ? a : b));
+        return latest.toLocaleDateString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        });
+      })()
+      : null;
+
+  const imagesCount = Array.isArray(userPictures) ? userPictures.length : 0;
+  const artRequestsCount = Array.isArray(useArtOrders) ? useArtOrders.length : 0;
+
+  const firstName =
+    (userData &&
+      typeof userData.firstName === 'string' &&
+      userData.firstName.trim()) ||
+    (userData &&
+      typeof userData.freshbooksClientId === 'object' &&
+      userData.freshbooksClientId &&
+      userData.freshbooksClientId.organization) ||
+    'there';
+
   return (
-    <div className="admin-container">
-      <nav className="sidebar">
-        <div className="nav-list">
-          {pages.map(({ name, valueKey, Icon }) => (
-            <button
-              key={valueKey}
-              className={`nav-item ${selectedPage === valueKey ? 'active' : ''}`}
-              onClick={() => goTo(valueKey)}
-            >
-              <span className="nav-icon">{Icon ? <Icon /> : null}</span>
-              <span>{name}</span>
-            </button>
-          ))}
-          <button className="nav-item" onClick={handleLogout}>
-            <span className="nav-icon">{/* sign out icon optional */}</span>
-            <span>Logout</span>
-          </button>
+    <div className="main-container cp-container">
+      <div className="cp-header">
+
+        <Avatar
+          src={userData.profileImageURL || ''}
+          sx={{ width: 72, height: 72 }}
+        />
+
+        <div className="cp-header__title">
+          <span className="cp-card__eyebrow">Customer overview</span>
+          <span className="cp-card__title">Welcome back, {firstName}</span>
         </div>
-      </nav>
-
-      <div className="main-content">
-        {selectedPage === 'profile' && (
-          <div className="ao-card">
-            <div className="ao-card__header">
-              <div className="ao-card__title">Profile</div>
-            </div>
-            <ProfileSettings userData={userData} handleLogout={handleLogout} />
-          </div>
-        )}
-
-        {selectedPage === 'orders' && (
-          <div className="ao-card">
-            <div className="ao-card__header">
-              <div className="ao-card__title">DTF Orders</div>
-            </div>
-            <OrderHistory
-              userOrders={userOrders}
-              selectedOrderId={selectedOrderId}
-              onOrderOpen={(id) => navigate(`/profile/orders/${id}`)}
-              onOrderClose={() => navigate('/profile/orders')}
-            />
-          </div>
-        )}
-
-        {selectedPage === 'images' && (
-          <div className="ao-card">
-            <ImageHistory
-              userPictures={userPictures}
-              selectedImage={selectedImage}
-              setSelectedImage={setSelectedImage}
-            />
-          </div>
-        )}
-
-        {selectedPage === 'art' && (
-          <div className="ao-card">
-            <div className="ao-card__header">
-              <div className="ao-card__title">Art Requests</div>
-            </div>
-            <ArtHistory userOrders={useArtOrders} />
-          </div>
-        )}
-
-        {selectedPage === 'invoices' && (
-          <div className="ao-card">
-            <div className="ao-card__header">
-              <div className="ao-card__title">Invoices</div>
-            </div>
-            <InvoiceHistory userOrders={userOrders} />
-          </div>
-        )}
       </div>
-    </div>
+
+      <div className="cp-mobile-nav" aria-label="Profile navigation">
+        {visiblePages.map(({ name, valueKey, Icon }) => (
+          <button
+            key={valueKey}
+            className={`nav-item ${selectedPage === valueKey ? 'active' : ''}`}
+            onClick={() => goTo(valueKey)}
+            aria-label={name}
+          >
+            <span className="nav-icon">{Icon ? <Icon /> : null}</span>
+            <span>{name}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="admin-container cp-layout">
+        <div className="sidebar">
+          <div className="nav-list">
+            {visiblePages.map(({ name, valueKey, Icon }) => (
+              <button
+                key={valueKey}
+                className={`nav-item ${selectedPage === valueKey ? 'active' : ''}`}
+                onClick={() => goTo(valueKey)}
+              >
+                <span className="nav-icon">{Icon ? <Icon /> : null}</span>
+                <span>{name}</span>
+              </button>
+            ))}
+            <button className="nav-item" onClick={handleLogout}>
+              <span className="nav-icon">{/* sign out icon optional */}</span>
+              <span>Logout</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="cp-main-content">
+          <div className="ao-page">
+            <div className="ao-shell">
+              {selectedPage === 'profile' && (
+                <>
+                  <div className="cp-card">
+                    <ProfileSettings userData={userData} handleLogout={handleLogout} />
+                  </div>
+                </>
+              )}
+
+              {selectedPage === 'orders' && (
+                <div className="cp-card">
+
+                  <OrderHistory
+                    userOrders={userOrders}
+                    stackedOrderIds={stackedOrderIds}
+                    selectedOrderId={selectedOrderId}
+                    onOrderOpen={(id) => navigate(`/profile/orders/${id}`)}
+                    onOrderClose={() => navigate('/profile/orders')}
+                  />
+                </div>
+              )}
+
+              {selectedPage === 'images' && (
+                <div className="cp-card">
+                  <ImageHistory
+                    userPictures={userPictures}
+                    selectedImage={selectedImage}
+                    setSelectedImage={setSelectedImage}
+                  />
+                </div>
+              )}
+
+              {selectedPage === 'art' && (
+                <div className="cp-card">
+
+                  <ArtHistory userOrders={useArtOrders} />
+                </div>
+              )}
+
+              {selectedPage === 'invoices' && isNet30Approved && (
+                <div className="cp-card">
+                  <InvoiceHistory
+                    userOrders={userOrders}
+                    stackedOrderIds={stackedOrderIds}
+                    freshbooksClientId={userData?.freshbooksClientId}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div >
   );
 }
 
