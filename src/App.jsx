@@ -20,7 +20,6 @@ import ArtServices from "./pages/ArtServices";
 import RouteAnalytics from "./components/RouteAnalytics";
 import DesignStudioPage from "./pages/DesignStudioPage";
 import VerifyEmail from "./pages/VerifyEmail";
-import VerificationReminder from "./components/VerificationReminder";
 
 function App() {
   return (
@@ -28,7 +27,6 @@ function App() {
       <Navbar />
       <main className="App-content">
         <RouteAnalytics />
-
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/dtf-sheet-builder" element={<CustomerPortal />} />
