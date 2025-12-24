@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import "./orderHistory.scss";
 
 export default function OrderHistory({
@@ -8,6 +8,7 @@ export default function OrderHistory({
   onOrderOpen,
   onOrderClose,
 }) {
+  const COMPACT_CONTROLS_BREAKPOINT_PX = 980;
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [previewUrl, setPreviewUrl] = useState("");
   const [previewTitle, setPreviewTitle] = useState("");
@@ -20,6 +21,12 @@ export default function OrderHistory({
   const [sortOption, setSortOption] = useState("desc"); // 'desc' | 'asc'
   const [pageSize, setPageSize] = useState(10);
   const [pageIndex, setPageIndex] = useState(0);
+  const [compactControls, setCompactControls] = useState(false);
+
+  const searchRowRef = useRef(null);
+  const searchInputRef = useRef(null);
+  const advancedControlsRef = useRef(null);
+  const requiredControlsWidthRef = useRef(null);
 
   const toDateSafe = (ts) => {
     if (!ts) return null;
@@ -65,6 +72,12 @@ export default function OrderHistory({
       style: "currency",
       currency: "USD",
     });
+  };
+
+  const toMoneyNumber = (val) => {
+    if (val === null || val === undefined || val === "") return null;
+    const n = typeof val === "string" ? Number(val) : Number(val);
+    return Number.isFinite(n) ? n : null;
   };
 
   const normalizePicture = (pic, index) => {
@@ -139,6 +152,81 @@ export default function OrderHistory({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [filtersOpen]);
+
+  const computeRequiredControlsWidth = () => {
+    const inputEl = searchInputRef.current;
+    const advancedEl = advancedControlsRef.current;
+    if (!inputEl || !advancedEl) return null;
+
+    const inputWidth = inputEl.getBoundingClientRect().width;
+    const advancedChildren = Array.from(advancedEl.children || []);
+    if (!advancedChildren.length) return null;
+
+    const advancedGapRaw =
+      getComputedStyle(advancedEl).columnGap ||
+      getComputedStyle(advancedEl).gap ||
+      "0px";
+    const advancedGap = Number.parseFloat(advancedGapRaw) || 0;
+
+    const advancedRequiredWidth =
+      advancedChildren.reduce(
+        (sum, child) => sum + child.getBoundingClientRect().width,
+        0
+      ) +
+      advancedGap * (advancedChildren.length - 1);
+
+    const rowGapRaw =
+      getComputedStyle(searchRowRef.current).columnGap ||
+      getComputedStyle(searchRowRef.current).gap ||
+      "0px";
+    const rowGap = Number.parseFloat(rowGapRaw) || 0;
+
+    return inputWidth + rowGap + advancedRequiredWidth;
+  };
+
+  useEffect(() => {
+    const container = searchRowRef.current;
+    if (!container) return;
+
+    const update = () => {
+      const belowBreakpoint =
+        typeof window !== "undefined" &&
+        Number.isFinite(window.innerWidth) &&
+        window.innerWidth <= COMPACT_CONTROLS_BREAKPOINT_PX;
+
+      if (belowBreakpoint) {
+        setCompactControls(true);
+        return;
+      }
+
+      if (!requiredControlsWidthRef.current && !compactControls) {
+        requiredControlsWidthRef.current = computeRequiredControlsWidth();
+      }
+      const required = requiredControlsWidthRef.current;
+      if (!required) return;
+      const w = container.getBoundingClientRect().width;
+      setCompactControls(w < required - 1);
+    };
+
+    const ro = new ResizeObserver(() => update());
+    ro.observe(container);
+
+    const raf = requestAnimationFrame(() => update());
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+  }, [compactControls]);
+
+  useEffect(() => {
+    if (compactControls) return;
+    const raf = requestAnimationFrame(() => {
+      const next = computeRequiredControlsWidth();
+      if (!next) return;
+      requiredControlsWidthRef.current = next;
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [compactControls]);
 
   useEffect(() => {
     if (!selectedOrder) return;
@@ -248,8 +336,49 @@ export default function OrderHistory({
     (o) => statusKey(o?.status) === "completed"
   ).length;
 
+  const statusFlow = [
+    { key: "pending", label: "Pending" },
+    { key: "downloaded", label: "Downloaded" },
+    {
+      key: "in-progress",
+      label: "In Progress",
+      aliases: ["processing", "inprogress"],
+    },
+    { key: "completed", label: "Completed", aliases: ["complete"] },
+  ];
+
+  const normalizedStatusKey = statusKey(selectedOrder?.status);
+  const isCancelled = ["cancelled", "canceled", "refunded"].includes(
+    normalizedStatusKey
+  );
+  const renderStatusFlow = isCancelled
+    ? statusFlow.map((step, idx) =>
+        idx === statusFlow.length - 1
+          ? { ...step, key: "canceled", label: "Canceled" }
+          : step
+      )
+    : statusFlow;
+  const activeStatusIndex = (() => {
+    if (isCancelled) return renderStatusFlow.length - 1;
+    const idx = statusFlow.findIndex(
+      (step) =>
+        step.key === normalizedStatusKey ||
+        (step.aliases || []).includes(normalizedStatusKey)
+    );
+    return idx === -1 ? 0 : idx;
+  })();
+  const statusProgressRatio =
+    renderStatusFlow.length > 1
+      ? Math.min(
+          1,
+          Math.max(0, activeStatusIndex / (renderStatusFlow.length - 1))
+        )
+      : 0;
+
   return (
-    <div className="cp-orders">
+    <div
+      className={`cp-orders ${compactControls ? "is-compact-controls" : ""}`}
+    >
       <div className="cp-orders__toolbar">
         <div className="cp-orders__toolbarTitle">
           <div className="cp-orders__sectionTitle">Find your orders</div>
@@ -260,16 +389,20 @@ export default function OrderHistory({
         </div>
 
         <div className="cp-orders__controls">
-          <div className="cp-orders__searchRow">
+          <div className="cp-orders__searchRow" ref={searchRowRef}>
             <input
               className="cp-orders__input"
               type="text"
               placeholder="Search by order ID"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
+              ref={searchInputRef}
             />
 
-            <div className="cp-orders__advancedControls">
+            <div
+              className="cp-orders__advancedControls"
+              ref={advancedControlsRef}
+            >
               <select
                 className="cp-orders__select cp-orders__control--advanced"
                 value={statusFilter}
@@ -553,41 +686,43 @@ export default function OrderHistory({
                 </div>
               </div>
 
-              <div className="cp-orders__detailBody">
-                <div className="cp-orders__kvGrid">
-                  <div>
-                    <div className="cp-orders__kvLabel">Total</div>
-                    <div className="cp-orders__kvValue">
-                      {formatMoney(selectedOrder?.total)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="cp-orders__kvLabel">Order ID</div>
-                    <div
-                      className="cp-orders__kvValue"
-                      style={{ wordBreak: "break-word" }}
-                    >
-                      {String(selectedOrder?.id || "—")}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="cp-orders__kvLabel">Invoice</div>
-                    <div className="cp-orders__kvValue">
-                      {invoiceCreated === null
-                        ? "Unknown"
-                        : invoiceCreated
-                          ? "Created"
-                          : "Not created yet"}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="cp-orders__kvLabel">Pictures</div>
-                    <div className="cp-orders__kvValue">
-                      {getOrderPictures(selectedOrder).length}
-                    </div>
-                  </div>
+              <div className="cp-orders__statusBlock">
+                <div
+                  className={`cp-orders__statusProgress ${isCancelled ? "is-cancelled" : ""}`}
+                  role="img"
+                  aria-label={`Order status ${selectedOrder?.status || "Pending"}`}
+                  style={{
+                    "--steps": renderStatusFlow.length,
+                    "--progress": statusProgressRatio,
+                  }}
+                >
+                  <div className="cp-orders__statusTrack" aria-hidden />
+                  <div
+                    className="cp-orders__statusTrack is-filled"
+                    aria-hidden
+                  />
+                  {renderStatusFlow.map((step, index) => {
+                    const isDone =
+                      index < activeStatusIndex ||
+                      (activeStatusIndex === renderStatusFlow.length - 1 &&
+                        index === activeStatusIndex);
+                    const current = index === activeStatusIndex;
+                    return (
+                      <div key={step.key} className="cp-orders__statusStep">
+                        <div
+                          className={`cp-orders__statusDot ${isDone ? "is-done" : ""} ${current ? "is-current" : ""}`}
+                          aria-hidden="true"
+                        />
+                        <div className="cp-orders__statusStepLabel">
+                          {step.label}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
+              </div>
 
+              <div className="cp-orders__detailBody">
                 <div>
                   <div className="cp-orders__sectionTitle">Pictures</div>
                   <div className="cp-orders__canvasList">
@@ -643,6 +778,69 @@ export default function OrderHistory({
                         No uploaded pictures found on this order.
                       </div>
                     )}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="cp-orders__sectionTitle">Pricing</div>
+                  <div className="cp-orders__pricingCard">
+                    {(() => {
+                      const subtotal =
+                        toMoneyNumber(selectedOrder?.subtotal) ?? 0;
+                      const discount =
+                        toMoneyNumber(selectedOrder?.discount) ?? 0;
+                      const tax = toMoneyNumber(selectedOrder?.tax) ?? 0;
+                      const total =
+                        toMoneyNumber(selectedOrder?.total) ?? subtotal;
+                      const amountPaid = toMoneyNumber(
+                        selectedOrder?.amountPaid
+                      );
+                      const base = subtotal - discount + tax;
+                      const fees = total - base;
+                      const balanceDue =
+                        amountPaid === null
+                          ? null
+                          : Math.max(0, total - amountPaid);
+
+                      const showDiscount = Math.abs(discount) > 0.005;
+                      const showTax = Math.abs(tax) > 0.005;
+                      const showFees = Math.abs(fees) > 0.005;
+
+                      return (
+                        <>
+                          <div className="cp-orders__pricingRow">
+                            <span>Subtotal</span>
+                            <span>{formatMoney(subtotal)}</span>
+                          </div>
+                          {showDiscount ? (
+                            <div className="cp-orders__pricingRow">
+                              <span>Discount</span>
+                              <span>-{formatMoney(Math.abs(discount))}</span>
+                            </div>
+                          ) : null}
+                          {showTax ? (
+                            <div className="cp-orders__pricingRow">
+                              <span>Tax</span>
+                              <span>{formatMoney(tax)}</span>
+                            </div>
+                          ) : null}
+                          {showFees ? (
+                            <div className="cp-orders__pricingRow">
+                              <span>{fees >= 0 ? "Fees" : "Adjustment"}</span>
+                              <span>
+                                {fees >= 0
+                                  ? formatMoney(fees)
+                                  : `-${formatMoney(Math.abs(fees))}`}
+                              </span>
+                            </div>
+                          ) : null}
+                          <div className="cp-orders__pricingRow is-total">
+                            <span>Total</span>
+                            <span>{formatMoney(total)}</span>
+                          </div>
+                        </>
+                      );
+                    })()}
                   </div>
                 </div>
 

@@ -64,6 +64,30 @@
   flex-wrap: wrap;
 }
 
+.cp-orders.is-compact-controls .cp-orders__advancedControls {
+  display: none;
+}
+
+.cp-orders.is-compact-controls .cp-orders__toolbarTitle,
+.cp-orders.is-compact-controls .cp-orders__controls {
+  width: 100%;
+}
+
+.cp-orders.is-compact-controls .cp-orders__filtersIconBtn {
+  display: inline-flex;
+}
+
+.cp-orders.is-compact-controls .cp-orders__input {
+  width: auto;
+  max-width: 100%;
+  flex: 1 1 auto;
+}
+
+.cp-orders.is-compact-controls .cp-orders__searchRow {
+  width: 100%;
+  min-width: 0;
+}
+
 .cp-orders__filtersIconBtn {
   appearance: none;
   display: none;
@@ -519,6 +543,168 @@
   margin-top: 2px;
 }
 
+.cp-orders__statusBlock {
+  background: #fff;
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cp-orders__statusHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cp-orders__statusChip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #eef2ff;
+  color: #312e81;
+  border: 1px solid #c7d2fe;
+}
+
+.cp-orders__statusChip.is-cancelled {
+  background: #fee2e2;
+  color: #991b1b;
+  border-color: #fecaca;
+}
+
+.cp-orders__statusProgress {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 0;
+}
+
+.cp-orders__statusProgress.is-cancelled {
+  opacity: 0.9;
+}
+
+.cp-orders__statusProgress.is-cancelled .cp-orders__statusTrack.is-filled {
+  background: linear-gradient(90deg, #ef4444 0%, #b91c1c 100%);
+}
+
+.cp-orders__statusProgress.is-cancelled .cp-orders__statusDot.is-done {
+  border-color: #ef4444;
+  background: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.18);
+}
+
+.cp-orders__statusProgress.is-cancelled .cp-orders__statusDot.is-current {
+  border-color: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.22);
+}
+
+.cp-orders__statusProgress.is-cancelled .cp-orders__statusDot.is-done.is-current {
+  border-color: #ef4444;
+  background: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.18);
+}
+
+.cp-orders__statusProgress.is-cancelled .cp-orders__statusDot.is-done::before,
+.cp-orders__statusProgress.is-cancelled .cp-orders__statusDot.is-done::after {
+  width: 9px;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.cp-orders__statusProgress.is-cancelled .cp-orders__statusDot.is-done::after {
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+
+.cp-orders__statusTrack {
+  position: absolute;
+  top: 8px;
+  left: calc(100% / (var(--steps, 4) * 2));
+  right: calc(100% / (var(--steps, 4) * 2));
+  height: 4px;
+  background: #e2e8f0;
+  border-radius: 999px;
+}
+
+.cp-orders__statusTrack.is-filled {
+  background: linear-gradient(90deg, #94c940 0%, #6b9a2f 100%);
+  transform-origin: left;
+  transform: scaleX(var(--progress, 0));
+  z-index: 1;
+}
+
+.cp-orders__statusStep {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+  z-index: 2;
+}
+
+.cp-orders__statusDot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid #cbd5e1;
+  background: #fff;
+  box-shadow: 0 0 0 2px #fff;
+  position: relative;
+}
+
+.cp-orders__statusDot.is-done {
+  border-color: #94c940;
+  background: #94c940;
+  box-shadow: 0 0 0 3px rgba(148, 201, 64, 0.18);
+}
+
+.cp-orders__statusDot.is-done::before,
+.cp-orders__statusDot.is-done::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  height: 2px;
+  background: #fff;
+  border-radius: 999px;
+  transform-origin: center;
+}
+
+/* Default: checkmark */
+.cp-orders__statusDot.is-done::before {
+  width: 4px;
+  transform: translate(-95%, 25%) rotate(45deg);
+}
+
+.cp-orders__statusDot.is-done::after {
+  width: 9px;
+  transform: translate(-35%, 0%) rotate(-45deg);
+}
+
+.cp-orders__statusDot.is-current {
+  border-color: #94c940;
+  box-shadow: 0 0 0 3px rgba(148, 201, 64, 0.22);
+}
+
+.cp-orders__statusDot.is-done.is-current {
+  background: #94c940;
+  border-color: #94c940;
+  box-shadow: 0 0 0 3px rgba(148, 201, 64, 0.18);
+}
+
+.cp-orders__statusStepLabel {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ao-subsub);
+  text-align: center;
+}
+
 .cp-orders__canvasList {
   display: flex;
   flex-direction: column;
@@ -585,6 +771,46 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.cp-orders__pricingCard {
+  margin-top: 0.4rem;
+  border: 1px solid var(--ao-border);
+  border-radius: 12px;
+  background: #fff;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cp-orders__pricingRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--ao-subsub);
+}
+
+.cp-orders__pricingRow span:last-child {
+  font-weight: 700;
+  color: var(--ao-text);
+  white-space: nowrap;
+}
+
+.cp-orders__pricingRow.is-total {
+  padding-top: 8px;
+  border-top: 1px solid var(--ao-border);
+  color: var(--ao-text);
+  font-weight: 800;
+}
+
+.cp-orders__pricingRow.is-total span:last-child {
+  font-weight: 800;
+}
+
+.cp-orders__pricingRow.is-balance {
+  color: var(--ao-text);
 }
 
 .cp-orders__empty {
@@ -669,6 +895,10 @@
 
   .cp-orders__kvGrid {
     grid-template-columns: 1fr;
+  }
+
+  .cp-orders__statusBlock {
+    border-radius: 14px;
   }
 }
 
