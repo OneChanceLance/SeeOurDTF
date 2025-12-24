@@ -1,29 +1,22 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import UploadButton from "../components/ArtPage/UploadButton";
 import ArtImageBox from "../components/ArtPage/ArtConfig";
-import {
-  getStorage,
-  ref,
-  uploadBytes,
-  getDownloadURL,
-  uploadString,
-} from "firebase/storage";
+import { getStorage, ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import {
   getFirestore,
   doc,
   setDoc,
   updateDoc,
-  collection,
   getDoc,
   Timestamp,
 } from "firebase/firestore";
-import { v4 as uuidv4 } from "uuid"; // to generate unique file IDs
 import { getAuth } from "firebase/auth";
-import { Box, Typography, Button } from "@mui/material";
 import { useNavigate } from "react-router-dom";
 import SendButton from "../components/ArtPage/SendButton";
 import ErrorFileType from "../components/ArtPage/ErrorFileType";
 import OrderSent from "../components/ArtPage/OrderSent";
+
+import "./ArtServices.scss";
 
 export default function ArtServices() {
   const db = getFirestore();
@@ -37,47 +30,53 @@ export default function ArtServices() {
   const [success, setSuccess] = useState(false);
   const navigate = useNavigate();
 
+  const allowedTypes = useMemo(
+    () => [
+      // PNG
+      "image/png",
+      // JPEG/JPG
+      "image/jpeg",
+      "image/jpg",
+      // SVG
+      "image/svg",
+      "image/svg+xml",
+      // BMP
+      "image/bmp",
+      "image/x-ms-bmp",
+      // TIFF
+      "image/tiff",
+      "image/x-tiff",
+    ],
+    []
+  );
+
   useEffect(() => {
-    if (files.length > 0) {
-      const filePreviews = files.map((file) => URL.createObjectURL(file));
-      setPreviews(filePreviews);
-    }
+    const filePreviews = files.map((file) => URL.createObjectURL(file));
+    setPreviews(filePreviews);
+    return () => {
+      filePreviews.forEach((url) => URL.revokeObjectURL(url));
+    };
   }, [files]);
 
   const handleFileChange = (e) => {
-    const selected = Array.from(e.target.files);
-    setFiles(selected);
-    setInstructions(Array(selected.length).fill(""));
-    // Only allow png, jpg, jpeg files
-    // Allowed file types with labels for clarity
-    const allowedTypes = [
-      // PNG
-      "image/png", // .png
+    const selected = Array.from(e.target.files || []);
+    if (selected.length === 0) return;
 
-      // JPEG/JPG
-      "image/jpeg", // .jpg, .jpeg
-      "image/jpg", // .jpg (some browsers)
-
-      // SVG
-      "image/svg", // .svg (non-standard, most browsers use image/svg+xml)
-
-      // BMP
-      "image/bmp", // .bmp
-      "image/x-ms-bmp", // .bmp (alternative MIME type)
-
-      // TIFF
-      "image/tiff", // .tif, .tiff
-      "image/x-tiff", // .tif, .tiff (alternative MIME type)
-    ];
     const filtered = selected.filter((file) =>
       allowedTypes.includes(file.type)
     );
-    setFiles(filtered);
-    setInstructions(Array(filtered.length).fill(""));
-    setNames(filtered.map((file) => file.name.replace(/\.[^/.]+$/, "")));
+
+    setFiles((prev) => [...prev, ...filtered]);
+    setInstructions((prev) => [...prev, ...Array(filtered.length).fill("")]);
+    setNames((prev) => [
+      ...prev,
+      ...filtered.map((file) => file.name.replace(/\.[^/.]+$/, "")),
+    ]);
     if (filtered.length < selected.length) {
       setShowError(true);
     }
+
+    e.target.value = "";
   };
 
   const handleInstructionChange = (index, value) => {
@@ -144,7 +143,6 @@ export default function ArtServices() {
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
-      const ext = file.name.split(".").pop();
       const baseName = names[i].replace(/\.[^/.]+$/, "");
       const cleanName = `${baseName}`;
       const fileRef = ref(storage, `artServices/${orderId}/${cleanName}`);
@@ -185,215 +183,194 @@ export default function ArtServices() {
     <>
       {showError && <ErrorFileType onClick={() => setShowError(false)} />}
 
-      <div
-        className="art-services-page"
-        style={{
-          fontFamily: "Anek Latin",
-          color: "#5A6872",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            flexDirection: { sm: "column", m: "row" }, // Make it a row
-            minHeight: "50vh",
-          }}
-        >
-          {/* Left Column */}
-          <div
-            style={{
-              marginLeft: "5%",
-              width: "300px",
-              padding: "1rem",
-              height: "50vh",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              fontWeight: "bold",
-              fontSize: "1rem",
-            }}
-          >
-            <h1>Need help with art?</h1>
-            <p
-              style={{
-                fontSize: "1rem",
-                padding: "0.75rem",
-                fontWeight: "lighter",
-                textAlign: "center",
-                marginTop: "-1rem",
-              }}
-            >
-              Upload your file(s) below and our team will assist in making your
-              work ready for print!
-            </p>
+      <div className="artServices">
+        <div className="artServices__wrap">
+	          <div className="artServices__left">
+	            <header className="artServices__header">
+	              <div className="artServices__headerTop">
+	                <h1 className="artServices__title">Need Help with Art?</h1>
+	                {previews.length > 0 && (
+	                  <div
+	                    className="artServices__headerPreviews"
+	                    aria-label="Uploaded files"
+	                  >
+	                    <div className="artServices__headerPreviewsScroller">
+	                      {previews.map((src, index) => (
+	                        <div className="artServices__previewCard" key={index}>
+	                          <ArtImageBox
+	                            index={index}
+	                            src={src}
+	                            nameValue={names[index]}
+	                            onNameChange={handleNameChange}
+	                            instructionsValue={instructions[index]}
+	                            onInstructionsChange={handleInstructionChange}
+	                          />
+	                        </div>
+	                      ))}
+	                    </div>
+	                  </div>
+	                )}
+	              </div>
+	              <p className="artServices__subtitle">
+	                Upload your file(s) below and our team will assist in making
+	                your work ready for print.
+	              </p>
+	              <div className="artServices__actions">
+                  <UploadButton onClick={handleFileChange} />
+                  {files.length > 0 && (
+                    <SendButton onClick={handleSubmit} disabled={!canSubmit} />
+                  )}
+                </div>
+            </header>
 
-            <UploadButton onClick={handleFileChange} />
-
-            <h2>Our Art Services Include:</h2>
-            <ul
-              style={{
-                fontWeight: "lighter",
-                textAlign: "left",
-                fontSize: "1.4rem",
-              }}
+            <section
+              className="artServices__stepsSection"
+              aria-label="How it works"
             >
-              <li>Background Removal</li>
-              <li>Vector Creation</li>
-              <li>Image Upscaling</li>
-            </ul>
+              <p className="artServices__stepsIntro">
+                Follow these simple steps to get print ready art files:
+              </p>
+
+              <div className="artServices__stepsGrid">
+                <ol className="artServices__steps" aria-label="Steps">
+                  <li className="artServices__step">
+                    <img
+                      className="artServices__stepIcon"
+                      src="/sodtf-01.jpg"
+                      alt=""
+                      aria-hidden="true"
+                    />
+                    <p className="artServices__stepText">
+                      Upload your file. Be sure to include clear instructions
+                      for all necessary edits.
+                    </p>
+                  </li>
+                  <li className="artServices__step">
+                    <img
+                      className="artServices__stepIcon"
+                      src="/sodtf-02.jpg"
+                      alt=""
+                      aria-hidden="true"
+                    />
+                    <p className="artServices__stepText">
+                      We’ll respond with an exact quote based on your requested
+                      edit(s).
+                    </p>
+                  </li>
+                  <li className="artServices__step">
+                    <img
+                      className="artServices__stepIcon"
+                      src="/sodtf-03.jpg"
+                      alt=""
+                      aria-hidden="true"
+                    />
+                    <p className="artServices__stepText">
+                      Once the quote is paid and processed, we’ll send back your
+                      print-ready art file.
+                    </p>
+                  </li>
+                  <li className="artServices__step">
+                    <img
+                      className="artServices__stepIcon"
+                      src="/sodtf-04.jpg"
+                      alt=""
+                      aria-hidden="true"
+                    />
+                    <p className="artServices__stepText">
+                      Upload your new file to our{" "}
+                      <a
+                        href="/dtf-sheet-builder"
+                        style={{
+                          borderBottom: "2px solid #94C940",
+                          color: "inherit",
+                          textDecoration: "none",
+                          display: "inline-block",
+                          verticalAlign: "top",
+                        }}
+                      >
+                        Design Portal
+                      </a>{" "}
+                      to make transfers at any size and quantity.
+                    </p>
+                  </li>
+                </ol>
+
+	                <div
+	                  className="artServices__uploads artServices__uploads--empty"
+	                  aria-label="Uploads"
+	                >
+	                  <div
+	                    className="artServices__uploadsEmpty"
+	                    aria-label="Upload placeholder"
+	                  >
+	                    <img
+	                      className="artServices__uploadsPlaceholder"
+	                      src="/doggo.png"
+	                      alt="Example upload placeholder"
+	                    />
+	                    <img
+	                      className="artServices__uploadsPlaceholder"
+	                      src="/doggo%20edit.png"
+	                      alt="Example upload placeholder with edits"
+	                    />
+	                  </div>
+	                </div>
+	              </div>
+	            </section>
+
           </div>
 
-          {/* Middle Column */}
-          <div
-            style={{
-              flex: 1,
-              padding: "1rem",
-              height: "50vh",
-              overflowY: "scroll",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "row",
+          <aside className="artServices__pricing" aria-label="Quote pricing">
+            <h2 className="artServices__pricingTitle">
+              Art Service Quote Pricing
+            </h2>
 
-                flexWrap: "wrap",
-                justifyContent: "center",
-              }}
-            >
-              {previews.map((src, index) => (
-                <ArtImageBox
-                  key={index}
-                  index={index}
-                  src={src}
-                  nameValue={names[index]}
-                  onNameChange={handleNameChange}
-                  instructionsValue={instructions[index]}
-                  onInstructionsChange={handleInstructionChange}
-                />
-              ))}
+            <div className="artServices__priceBlock">
+              <div className="artServices__priceLine">
+                <span className="artServices__priceTier">Easy</span>{" "}
+                <span className="artServices__priceAmount">$15</span>
+              </div>
+              <p className="artServices__priceDesc">
+                Simple tasks such as solid background removal or minor
+                touch-ups.
+              </p>
             </div>
-          </div>
 
-          {/* Right Column */}
-          <div
-            style={{
-              marginRight: "5%",
-              width: "300px",
-              padding: "1rem",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              height: "50vh",
-              fontWeight: "bold",
-              fontSize: "1rem",
-            }}
-          >
-            <h2 style={{ marginTop: "2rem" }}>Quote Pricing:</h2>
-            <ul
-              style={{
-                fontWeight: "lighter",
-                textAlign: "left",
-                fontSize: "1.2rem",
-                listStyleType: "disc",
-                paddingLeft: "1.2rem",
-              }}
-            >
-              <li>
-                <strong>Easy</strong> – $15
-                <br />
-                <span style={{ fontSize: "1rem", fontWeight: "normal" }}>
-                  Simple tasks like background removal or minor touch-ups.
-                </span>
-              </li>
-              <li>
-                <strong>Average</strong> – $30
-                <br />
-                <span style={{ fontSize: "1rem", fontWeight: "normal" }}>
-                  More detailed edits such as image upscaling, moderate
-                  vectorization, or color corrections.
-                </span>
-              </li>
-              <li>
-                <strong>Hard</strong> – $50
-                <br />
-                <span style={{ fontSize: "1rem", fontWeight: "normal" }}>
-                  Complex vector tracing, redrawing, or combining multiple
-                  elements into one design.
-                </span>
-              </li>
-              <li>
-                <strong>Conceptual Art</strong> – Custom Quote
-                <br />
-                <span style={{ fontSize: "1rem", fontWeight: "normal" }}>
-                  Original artwork or full design ideas created from scratch
-                  based on your vision.
-                </span>
-              </li>
-            </ul>
-          </div>
-        </div>
-        <div style={{ paddingBottom: "1rem" }}>
-          {files.length > 0 && (
-            <div style={{ marginTop: "2rem" }}>
-              <SendButton onClick={handleSubmit} disabled={!canSubmit} />
+            <div className="artServices__priceBlock">
+              <div className="artServices__priceLine">
+                <span className="artServices__priceTier">Average</span>{" "}
+                <span className="artServices__priceAmount">$30</span>
+              </div>
+              <p className="artServices__priceDesc">
+                More detailed edits like complex background removal, moderate
+                vectorization, or color corrections.
+              </p>
             </div>
-          )}
+
+            <div className="artServices__priceBlock">
+              <div className="artServices__priceLine">
+                <span className="artServices__priceTier">Hard</span>{" "}
+                <span className="artServices__priceAmount">$50</span>
+              </div>
+              <p className="artServices__priceDesc">
+                Complex vector tracing, redrawing, or combining multiple
+                elements into one design.
+              </p>
+            </div>
+
+            <div className="artServices__priceBlock">
+              <div className="artServices__priceLine">
+                <span className="artServices__priceTier">Conceptual Art</span>{" "}
+                <span className="artServices__priceAmount">Custom Quote</span>
+              </div>
+              <p className="artServices__priceDesc">
+                Original artwork or full design ideas created from scratch based
+                on your vision.
+              </p>
+            </div>
+          </aside>
         </div>
-        <div
-          style={{
-            padding: "4rem 6% 5rem",
-            background:
-              "linear-gradient(135deg, rgba(148,201,64,0.1), rgba(90,104,114,0.08))",
-          }}
-        >
-          <Box
-            sx={{
-              maxWidth: 960,
-              margin: "0 auto",
-              textAlign: "center",
-              p: { xs: 3, md: 5 },
-              backgroundColor: "rgba(255,255,255,0.9)",
-              borderRadius: 4,
-              boxShadow: "0 18px 40px rgba(15, 23, 42, 0.12)",
-            }}
-          >
-            <Typography
-              variant="h4"
-              component="h2"
-              sx={{
-                fontFamily: "Anek Latin",
-                fontWeight: 700,
-                color: "#1F2937",
-              }}
-            >
-              Design Studio – Make Your Own Art
-            </Typography>
-            <Typography
-              variant="body1"
-              sx={{
-                mt: 1.5,
-                color: "#5A6872",
-                maxWidth: 680,
-                margin: "0 auto",
-                lineHeight: 1.7,
-              }}
-            >
-              Start with a blank canvas, drop in icons from our library, upload
-              your graphics, and tweak every color and layer before sending it
-              to print.
-            </Typography>
-            <Button
-              variant="contained"
-              color="success"
-              size="large"
-              sx={{ mt: 3, px: 4, py: 1.5, fontWeight: 600 }}
-              onClick={() => navigate("/design-studio")}
-            >
-              Launch Design Studio
-            </Button>
-          </Box>
-        </div>
+
         {success && <OrderSent onClick={() => navigate("/")} />}
       </div>
     </>

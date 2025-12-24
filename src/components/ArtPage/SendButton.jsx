@@ -2,7 +2,7 @@ import React from 'react';
 import { Button } from '@mui/material';
 import CheckSharp from '@mui/icons-material/CheckSharp';
 
-export default function SendButton({ onClick }) {
+export default function SendButton({ onClick, disabled = false }) {
   const click = (e) => {
     if (onClick) {
       onClick(e);
@@ -14,6 +14,7 @@ export default function SendButton({ onClick }) {
       component="label"
       variant="contained"
       startIcon={< CheckSharp/>}
+      disabled={disabled}
       sx={{
         mb: 1,
         backgroundColor: '#94C940',
